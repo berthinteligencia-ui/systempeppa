@@ -30,7 +30,7 @@ import {
 import {
   createEmployee, updateEmployee, deleteEmployee,
   deleteEmployeesBatch, importEmployees, resetDepartmentPaymentStatus,
-  updateEmployeePaymentStatus, updateEmployeeStatus, reactivateAllEmployees,
+  updateEmployeePaymentStatus, reactivateAllEmployees,
   deleteUnassignedEmployees, validateImportCpfs, deleteEmployeesByCpfs,
 } from "@/lib/actions/employees"
 import { createDepartment } from "@/lib/actions/departments"
@@ -328,6 +328,26 @@ function parseImportRows(rawRows: Record<string, unknown>[], headers: string[], 
 }
 
 // ─── Component ────────────────────────────────────────────────────────────────
+
+function FormSection({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section>
+      <h3 className="mb-2.5 text-[13px] font-semibold text-slate-900">{title}</h3>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-6">{children}</div>
+    </section>
+  )
+}
+
+function FormField({ id, label, className, children }: {
+  id: string; label: string; className?: string; children: React.ReactNode
+}) {
+  return (
+    <div className={`min-w-0 space-y-1 ${className ?? ""}`}>
+      <Label htmlFor={id} className="text-xs font-normal text-slate-500">{label}</Label>
+      {children}
+    </div>
+  )
+}
 
 export function FuncionariosClient({
   employees, departments, userRole,
@@ -679,18 +699,6 @@ export function FuncionariosClient({
       alert("Erro ao atualizar situação de pagamento: " + err.message)
     } finally {
       setUpdatingPagamentoId(null)
-    }
-  }
-
-  async function handleStatusToggle(empId: string, currentStatus: string) {
-    const nextStatus = currentStatus === "ACTIVE" ? "INACTIVE" : "ACTIVE"
-    setLocalEmployees(prev => prev.map(e => e.id === empId ? { ...e, status: nextStatus } : e))
-    try {
-      await updateEmployeeStatus(empId, nextStatus)
-      router.refresh()
-    } catch (err: any) {
-      setLocalEmployees(prev => prev.map(e => e.id === empId ? { ...e, status: currentStatus } : e))
-      alert("Erro ao atualizar status: " + err.message)
     }
   }
 
@@ -1435,131 +1443,91 @@ ${rows.map((emp, i) => `<tr>
             <p className="mt-1 text-sm text-slate-500">Comece criando um novo funcionário ou importando uma lista.</p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 xl:grid-cols-3">
             {filteredEmployees.map((emp) => {
-              const s = statusMap[emp.status as keyof typeof statusMap] ?? statusMap.ACTIVE
               const isSelected = selectedIds.has(emp.id)
-              
+              const status = statusMap[emp.status as keyof typeof statusMap] ?? statusMap.ACTIVE
+              const unidade = (getAbsoluteRoot(emp.department, departments) || "—").toUpperCase()
+
               return (
                 <div
                   key={emp.id}
-                  className={`group relative flex flex-col rounded-xl border bg-white p-5 shadow-sm transition-all hover:shadow-md ${
-                    isSelected ? "border-blue-500 ring-1 ring-blue-500" : "border-slate-200"
+                  className={`group flex items-center gap-3 rounded-lg border bg-white px-3 py-2 transition-colors ${
+                    isSelected ? "border-blue-500 ring-1 ring-blue-500" : "border-slate-200 hover:border-slate-300"
                   }`}
                 >
-                  <div className="flex flex-col h-full">
-                    <div className="mb-4 flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <h3 className="font-bold text-slate-900 group-hover:text-blue-600 transition-colors line-clamp-1">
-                          {toTitleCase(emp.name)}
-                        </h3>
-                        <p className="text-xs font-medium text-slate-500">{fmtCpf(emp.cpf)}</p>
-                      </div>
-                      
-                      {/* Status & Selection Indicator */}
-                      <div className="flex items-center gap-2 pt-0.5 shrink-0">
-                        <button
-                          onClick={() => handleStatusToggle(emp.id, emp.status)}
-                          title={emp.status === "ACTIVE" ? "Desativar Funcionário" : "Ativar Funcionário"}
-                          className={`h-5 w-5 rounded-full border-2 border-white shadow-md transition-transform active:scale-90 ${
-                            emp.status === 'ACTIVE' ? 'bg-emerald-500' : 
-                            emp.status === 'INACTIVE' ? 'bg-red-500' : 
-                            'bg-amber-500'
-                          }`}
-                        />
-                        
-                        <button
-                          onClick={() => toggleSelect(emp.id)}
-                          className={`rounded-full bg-white/80 p-0.5 transition-opacity ${isSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}
-                        >
-                          {isSelected ? (
-                            <CheckSquare className="h-5 w-5 text-blue-600" />
-                          ) : (
-                            <Square className="h-5 w-5 text-slate-300" />
-                          )}
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="space-y-3 flex-1 text-sm">
-                      <div className="flex items-center justify-between">
-                        <span className="text-slate-500 text-xs uppercase tracking-wider font-bold">Cargo</span>
-                        <span className="font-semibold text-slate-700">{emp.position?.split(' ').slice(0, 3).join(' ')}</span>
-                      </div>
-                      
-                      <div className="flex items-center justify-between gap-4 min-w-0">
-                        <span className="text-slate-500 text-xs uppercase tracking-wider font-bold shrink-0">Unidade</span>
-                        <span className="font-semibold text-slate-700 truncate uppercase text-right" title={(getAbsoluteRoot(emp.department, departments) || "—").toUpperCase()}>
-                          {(getAbsoluteRoot(emp.department, departments) || "—").toUpperCase()}
-                        </span>
-                      </div>
-
-                      <div className="flex items-center justify-between gap-4 min-w-0">
-                        <span className="text-slate-500 text-xs uppercase tracking-wider font-bold shrink-0">Departamento</span>
-                        <span className="font-semibold text-slate-700 truncate uppercase text-right" title={(getSecondLevelUnit(emp.department, departments) || "—").toUpperCase()}>
-                          {(getSecondLevelUnit(emp.department, departments) || "—").toUpperCase()}
-                        </span>
-                      </div>
-
-                      <div className="flex items-center justify-between">
-                        <span className="text-slate-500 text-xs uppercase tracking-wider font-bold">Pagamento</span>
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <button
-                              disabled={updatingPagamentoId === emp.id}
-                              title="Clique para alterar situação de pagamento"
-                              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-black uppercase cursor-pointer hover:opacity-80 transition-opacity disabled:opacity-50 ${pagamentoMap[normalizePag(emp.pagamento)]?.cls ?? pagamentoMap.pendente.cls}`}
-                            >
-                              {updatingPagamentoId === emp.id ? "..." : (pagamentoMap[normalizePag(emp.pagamento)]?.label ?? emp.pagamento)}
-                            </button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="w-40">
-                            {Object.entries(pagamentoMap).map(([value, { label, cls }]) => (
-                              <DropdownMenuItem
-                                key={value}
-                                disabled={normalizePag(emp.pagamento) === value}
-                                onClick={() => handleQuickPagamento(emp.id, value)}
-                                className="gap-2 cursor-pointer"
-                              >
-                                <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-black uppercase ${cls}`}>{label}</span>
-                              </DropdownMenuItem>
-                            ))}
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </div>
-
-                      <div className="flex items-center justify-between pt-2 border-t border-slate-50">
-                        <span className="text-slate-500 text-xs uppercase tracking-wider font-bold">Salário</span>
-                        <span className="text-lg font-black text-slate-900">{fmtBRL(Number(emp.salary))}</span>
-                      </div>
-                    </div>
-
-                    <div className="mt-5 flex items-center justify-between gap-2 border-t pt-4">
-                      <div className="flex gap-1.5">
-                        <button
-                          onClick={() => openExtrato(emp)}
-                          title="Ver Extrato de Comprovantes"
-                          className="flex h-9 items-center gap-1.5 px-2.5 justify-center rounded-lg border border-blue-100 bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors text-[11px] font-bold uppercase tracking-wide"
-                        >
-                          <Receipt className="h-3.5 w-3.5" />
-                          Extrato
-                        </button>
-                        <button
-                          onClick={() => openEdit(emp)}
-                          className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 transition-colors"
-                        >
-                          <Pencil className="h-4 w-4" />
-                        </button>
-                      </div>
-                      
+                  <span
+                    role="img"
+                    aria-label={status.label}
+                    title={status.label}
+                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${status.cls}`}
+                  >
+                    <User className="h-4 w-4" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-0.5">
+                      <button
+                        onClick={() => openExtrato(emp)}
+                        title={`${toTitleCase(emp.name)} — ver extrato de comprovantes`}
+                        className="min-w-0 flex-1 truncate text-left text-sm font-medium text-slate-900 transition-colors hover:text-blue-600"
+                      >
+                        {toTitleCase(emp.name)}
+                      </button>
+                      <button
+                        onClick={() => toggleSelect(emp.id)}
+                        aria-label="Selecionar funcionário"
+                        aria-pressed={isSelected}
+                        className={`shrink-0 rounded-md p-1.5 transition-opacity focus-visible:opacity-100 ${isSelected ? "opacity-100" : "opacity-0 group-hover:opacity-100"}`}
+                      >
+                        {isSelected ? <CheckSquare className="h-4 w-4 text-blue-600" /> : <Square className="h-4 w-4 text-slate-400" />}
+                      </button>
+                      <button
+                        onClick={() => openEdit(emp)}
+                        title="Editar"
+                        aria-label="Editar funcionário"
+                        className="shrink-0 rounded-md p-1.5 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </button>
                       {userRole?.toUpperCase() === "ADMIN" && (
                         <button
                           onClick={() => setDeleteId(emp.id)}
-                          className="flex h-9 w-9 items-center justify-center rounded-lg border border-red-100 bg-red-50 text-red-600 hover:bg-red-100 transition-colors"
+                          title="Excluir"
+                          aria-label="Excluir funcionário"
+                          className="shrink-0 rounded-md p-1.5 text-red-500 transition-colors hover:bg-red-50 hover:text-red-700"
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>
                       )}
+                    </div>
+
+                    <div className="mt-0.5 flex items-center gap-2 text-xs text-slate-500">
+                      <span className="shrink-0 tabular-nums">{fmtCpf(emp.cpf)}</span>
+                      <span aria-hidden className="text-slate-300">·</span>
+                      <span className="min-w-0 flex-1 truncate" title={unidade}>{unidade}</span>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <button
+                            disabled={updatingPagamentoId === emp.id}
+                            title="Clique para alterar situação de pagamento"
+                            className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-black uppercase cursor-pointer hover:opacity-80 transition-opacity disabled:opacity-50 ${pagamentoMap[normalizePag(emp.pagamento)]?.cls ?? pagamentoMap.pendente.cls}`}
+                          >
+                            {updatingPagamentoId === emp.id ? "..." : (pagamentoMap[normalizePag(emp.pagamento)]?.label ?? emp.pagamento)}
+                          </button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-40">
+                          {Object.entries(pagamentoMap).map(([value, { label, cls }]) => (
+                            <DropdownMenuItem
+                              key={value}
+                              disabled={normalizePag(emp.pagamento) === value}
+                              onClick={() => handleQuickPagamento(emp.id, value)}
+                              className="gap-2 cursor-pointer"
+                            >
+                              <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-black uppercase ${cls}`}>{label}</span>
+                            </DropdownMenuItem>
+                          ))}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     </div>
                   </div>
                 </div>
@@ -1797,167 +1765,105 @@ ${rows.map((emp, i) => `<tr>
 
       {/* ── Form Dialog ── */}
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-2xl max-h-[90vh] flex flex-col p-0 overflow-hidden">
-          <DialogHeader className="px-6 pt-6 pb-4 border-b bg-slate-50/50">
-            <DialogTitle className="flex items-center gap-2">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-600 text-white shadow-md shadow-blue-600/20">
-                {editing ? <Pencil className="h-4 w-4" /> : <UserPlus className="h-4 w-4" />}
-              </div>
-              <span className="text-xl font-black text-slate-800 uppercase tracking-tight">
-                {editing ? "Editar Funcionário" : "Novo Funcionário"}
-              </span>
+        <DialogContent className="flex max-h-[90vh] flex-col gap-0 overflow-hidden p-0">
+          <DialogHeader className="shrink-0 border-b border-slate-200 px-5 py-4 pr-12 text-left">
+            <DialogTitle className="text-base font-semibold tracking-tight text-slate-900">
+              {editing ? "Editar funcionário" : "Novo funcionário"}
             </DialogTitle>
+            {editing && <p className="truncate text-[13px] text-slate-500">{toTitleCase(editing.name)}</p>}
           </DialogHeader>
-          
-          <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto custom-scrollbar">
-            <div className="p-6 space-y-8">
-              {/* Seção: Informações Pessoais */}
-              <div className="space-y-4">
-                <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
-                  <User className="h-4 w-4 text-blue-500" />
-                  <h3 className="text-xs font-black uppercase tracking-widest text-slate-500">Informações Pessoais</h3>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="md:col-span-2 space-y-1.5">
-                    <Label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Nome completo *</Label>
-                    <Input value={form.name} onChange={(e) => set("name", e.target.value)} required 
-                      className="h-11 bg-slate-50/50 border-slate-200 focus:bg-white transition-all font-medium" />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">CPF</Label>
-                    <Input value={form.cpf} onChange={(e) => set("cpf", e.target.value)} placeholder="000.000.000-00" 
-                      className="h-11 bg-slate-50/50 border-slate-200 focus:bg-white transition-all font-medium" />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Data de Nascimento / Aniversário</Label>
-                    <Input type="date" value={form.birthDate} onChange={(e) => set("birthDate", e.target.value)} 
-                      className="h-11 bg-slate-50/50 border-slate-200 focus:bg-white transition-all font-medium" />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">E-mail</Label>
-                    <Input type="email" value={form.email} onChange={(e) => set("email", e.target.value)} 
-                      className="h-11 bg-slate-50/50 border-slate-200 focus:bg-white transition-all font-medium" />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Telefone</Label>
-                    <Input value={form.phone} onChange={(e) => set("phone", e.target.value)} placeholder="(00) 00000-0000" 
-                      className="h-11 bg-slate-50/50 border-slate-200 focus:bg-white transition-all font-medium" />
-                  </div>
-                  <div className="md:col-span-2 space-y-1.5">
-                    <Label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Nome da Mãe</Label>
-                    <Input value={form.motherName} onChange={(e) => set("motherName", e.target.value)} 
-                      className="h-11 bg-slate-50/50 border-slate-200 focus:bg-white transition-all font-medium" />
-                  </div>
-                </div>
-              </div>
 
-              {/* Seção: Contrato e Cargo */}
-              <div className="space-y-4">
-                <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
-                  <Briefcase className="h-4 w-4 text-blue-500" />
-                  <h3 className="text-xs font-black uppercase tracking-widest text-slate-500">Contrato e Cargo</h3>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  <div className="md:col-span-2 space-y-1.5">
-                    <Label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Cargo</Label>
-                    <Input value={form.position} onChange={(e) => set("position", e.target.value)} 
-                      className="h-11 bg-slate-50/50 border-slate-200 focus:bg-white transition-all font-medium" />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Salário (R$) *</Label>
-                    <Input type="number" step="0.01" value={form.salary} onChange={(e) => set("salary", e.target.value)} required 
-                      className="h-11 bg-slate-50/50 border-slate-200 focus:bg-white transition-all font-bold text-blue-600" />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Data de admissão</Label>
-                    <Input type="date" value={form.hireDate} onChange={(e) => set("hireDate", e.target.value)} 
-                      className="h-11 bg-slate-50/50 border-slate-200 focus:bg-white transition-all font-medium" />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Unidade</Label>
-                    <Select value={form.departmentId} onValueChange={(v) => set("departmentId", v)}>
-                      <SelectTrigger className="h-11 bg-slate-50/50 border-slate-200 focus:bg-white transition-all font-medium">
-                        <SelectValue placeholder="Selecione..." />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {flattenTree(buildTree(departments as any)).map((d) => (
-                          <SelectItem key={d.id} value={d.id}>{"  ".repeat(d.depth)}{d.depth > 0 ? "↳ " : ""}{d.name}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Status</Label>
-                    <Select value={form.status} onValueChange={(v) => set("status", v)}>
-                      <SelectTrigger className="h-11 bg-slate-50/50 border-slate-200 focus:bg-white transition-all font-medium">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="ACTIVE">Ativo</SelectItem>
-                        <SelectItem value="INACTIVE">Inativo</SelectItem>
-                        <SelectItem value="ON_LEAVE">Afastado</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="md:col-span-2 space-y-1.5">
-                    <Label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Situação de Pagamento</Label>
-                    <Select value={form.pagamento} onValueChange={(v) => set("pagamento", v)}>
-                      <SelectTrigger className="h-11 bg-slate-50/50 border-slate-200 focus:bg-white transition-all font-medium">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="pendente">PENDENTE</SelectItem>
-                        <SelectItem value="efetuado">EFETUADO</SelectItem>
-                        <SelectItem value="pago">PAGO</SelectItem>
-                        <SelectItem value="atrasado">ATRASADO</SelectItem>
-                        <SelectItem value="lancado">LANÇADO</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-              </div>
-
-              {/* Seção: Dados Bancários / PIX */}
-              <div className="space-y-4">
-                <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
-                  <Landmark className="h-4 w-4 text-blue-500" />
-                  <h3 className="text-xs font-black uppercase tracking-widest text-slate-500">Dados Bancários / PIX</h3>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 bg-blue-50/30 p-4 rounded-xl border border-blue-100/50">
-                  <div className="md:col-span-2 space-y-1.5">
-                    <Label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Banco</Label>
-                    <Input value={form.bankName} onChange={(e) => set("bankName", e.target.value)} placeholder="Ex: NUBANK, ITAÚ, BRADESCO" 
-                      className="h-11 bg-white border-slate-200 transition-all font-medium" />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Agência</Label>
-                    <Input value={form.bankAgency} onChange={(e) => set("bankAgency", e.target.value)} placeholder="0001" 
-                      className="h-11 bg-white border-slate-200 transition-all font-medium" />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Conta com Dígito</Label>
-                    <Input value={form.bankAccount} onChange={(e) => set("bankAccount", e.target.value)} placeholder="12345-6" 
-                      className="h-11 bg-white border-slate-200 transition-all font-medium" />
-                  </div>
-                  <div className="md:col-span-2 space-y-1.5">
-                    <Label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Chave PIX</Label>
-                    <Input value={form.pixKey} onChange={(e) => set("pixKey", e.target.value)} placeholder="CPF, E-MAIL, CELULAR OU CHAVE ALEATÓRIA" 
-                      className="h-11 bg-white border-slate-200 transition-all font-medium" />
-                  </div>
-                </div>
-              </div>
+          <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+            <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4">
+              <FormSection title="Informações pessoais">
+                <FormField id="emp-name" label="Nome completo *" className="sm:col-span-6">
+                  <Input id="emp-name" value={form.name} onChange={(e) => set("name", e.target.value)} required />
+                </FormField>
+                <FormField id="emp-cpf" label="CPF" className="sm:col-span-3">
+                  <Input id="emp-cpf" value={form.cpf} onChange={(e) => set("cpf", e.target.value)} placeholder="000.000.000-00" />
+                </FormField>
+                <FormField id="emp-birthDate" label="Data de nascimento" className="sm:col-span-3">
+                  <Input id="emp-birthDate" value={form.birthDate} onChange={(e) => set("birthDate", e.target.value)} type="date" />
+                </FormField>
+                <FormField id="emp-email" label="E-mail" className="sm:col-span-3">
+                  <Input id="emp-email" value={form.email} onChange={(e) => set("email", e.target.value)} type="email" />
+                </FormField>
+                <FormField id="emp-phone" label="Telefone" className="sm:col-span-3">
+                  <Input id="emp-phone" value={form.phone} onChange={(e) => set("phone", e.target.value)} placeholder="(00) 00000-0000" />
+                </FormField>
+                <FormField id="emp-motherName" label="Nome da mãe" className="sm:col-span-6">
+                  <Input id="emp-motherName" value={form.motherName} onChange={(e) => set("motherName", e.target.value)} />
+                </FormField>
+              </FormSection>
+              <FormSection title="Contrato e pagamento">
+                <FormField id="emp-departmentId" label="Unidade" className="sm:col-span-6">
+                  <Select value={form.departmentId} onValueChange={(v) => set("departmentId", v)}>
+                    <SelectTrigger id="emp-departmentId" className="w-full min-w-0 [&>span]:min-w-0 [&>span]:truncate">
+                      <SelectValue placeholder="Selecione..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {flattenTree(buildTree(departments as any)).map((d) => (
+                        <SelectItem key={d.id} value={d.id}>{"  ".repeat(d.depth)}{d.depth > 0 ? "↳ " : ""}{d.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </FormField>
+                <FormField id="emp-position" label="Cargo" className="sm:col-span-6">
+                  <Input id="emp-position" value={form.position} onChange={(e) => set("position", e.target.value)} />
+                </FormField>
+                <FormField id="emp-salary" label="Salário (R$) *" className="sm:col-span-3">
+                  <Input id="emp-salary" value={form.salary} onChange={(e) => set("salary", e.target.value)} type="number" step="0.01" required />
+                </FormField>
+                <FormField id="emp-hireDate" label="Data de admissão" className="sm:col-span-3">
+                  <Input id="emp-hireDate" value={form.hireDate} onChange={(e) => set("hireDate", e.target.value)} type="date" />
+                </FormField>
+                <FormField id="emp-status" label="Status" className="sm:col-span-3">
+                  <Select value={form.status} onValueChange={(v) => set("status", v)}>
+                    <SelectTrigger id="emp-status" className="w-full min-w-0 [&>span]:min-w-0 [&>span]:truncate">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="ACTIVE">Ativo</SelectItem>
+                      <SelectItem value="INACTIVE">Inativo</SelectItem>
+                      <SelectItem value="ON_LEAVE">Afastado</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </FormField>
+                <FormField id="emp-pagamento" label="Situação do pagamento" className="sm:col-span-3">
+                  <Select value={form.pagamento} onValueChange={(v) => set("pagamento", v)}>
+                    <SelectTrigger id="emp-pagamento" className="w-full min-w-0 [&>span]:min-w-0 [&>span]:truncate">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="pendente">Pendente</SelectItem>
+                      <SelectItem value="efetuado">Efetuado</SelectItem>
+                      <SelectItem value="pago">Pago</SelectItem>
+                      <SelectItem value="atrasado">Atrasado</SelectItem>
+                      <SelectItem value="lancado">Lançado</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </FormField>
+              </FormSection>
+              <FormSection title="Dados bancários e PIX">
+                <FormField id="emp-bankName" label="Banco" className="sm:col-span-6">
+                  <Input id="emp-bankName" value={form.bankName} onChange={(e) => set("bankName", e.target.value)} placeholder="Ex.: Nubank, Itaú, Bradesco" />
+                </FormField>
+                <FormField id="emp-bankAgency" label="Agência" className="sm:col-span-3">
+                  <Input id="emp-bankAgency" value={form.bankAgency} onChange={(e) => set("bankAgency", e.target.value)} placeholder="0001" />
+                </FormField>
+                <FormField id="emp-bankAccount" label="Conta com dígito" className="sm:col-span-3">
+                  <Input id="emp-bankAccount" value={form.bankAccount} onChange={(e) => set("bankAccount", e.target.value)} placeholder="12345-6" />
+                </FormField>
+                <FormField id="emp-pixKey" label="Chave PIX" className="sm:col-span-6">
+                  <Input id="emp-pixKey" value={form.pixKey} onChange={(e) => set("pixKey", e.target.value)} placeholder="CPF, e-mail, celular ou chave aleatória" />
+                </FormField>
+              </FormSection>
             </div>
-            
-            <DialogFooter className="bg-slate-50 p-6 border-t">
-              <Button type="button" variant="outline" onClick={() => setOpen(false)} className="h-11 px-8 font-bold uppercase text-[10px] tracking-widest">
-                Cancelar
-              </Button>
-              <Button type="submit" disabled={loading} className="h-11 px-12 bg-blue-600 hover:bg-blue-700 font-bold uppercase text-[10px] tracking-widest shadow-lg shadow-blue-600/20">
-                {loading ? (
-                  <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> SALVANDO...</>
-                ) : (
-                  "SALVAR ALTERAÇÕES"
-                )}
+
+            <DialogFooter className="shrink-0 border-t border-slate-200 px-5 py-3">
+              <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancelar</Button>
+              <Button type="submit" disabled={loading}>
+                {loading ? <><Loader2 className="animate-spin" /> Salvando...</> : editing ? "Salvar alterações" : "Cadastrar"}
               </Button>
             </DialogFooter>
           </form>

@@ -711,6 +711,8 @@ export async function reactivateAllEmployees() {
 }
 
 export async function checkAndRunMonthlyReset() {
+    // Defina DISABLE_MONTHLY_RESET=true apenas no .env.local (nunca em producao)
+    if (process.env.DISABLE_MONTHLY_RESET === "true") return
   const companyId = await getCompanyId()
   const supabase = getSupabaseAdmin()
   const now = new Date()

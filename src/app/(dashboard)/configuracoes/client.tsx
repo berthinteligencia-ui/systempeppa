@@ -85,7 +85,6 @@ export function SettingsClient({ initialData, initialUsers = [], currentUserId =
         city: initialData?.city || "",
         state: initialData?.state || "",
         settings: {
-            whatsappNotifications: initialData?.settings?.whatsappNotifications || false,
             autoBackup: initialData?.settings?.autoBackup || false,
         }
     })
@@ -410,28 +409,6 @@ export function SettingsClient({ initialData, initialUsers = [], currentUserId =
                         <CardDescription className="text-xs">Preferências gerais</CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-4">
-                        <div className="rounded-lg border bg-white p-3 flex items-center justify-between">
-                            <div className="space-y-0.5">
-                                <p className="text-xs font-bold text-slate-700">Notificações WhatsApp</p>
-                                <p className="text-[10px] text-slate-500">Enviar alertas automáticos</p>
-                            </div>
-                            <label className="relative inline-flex items-center cursor-pointer">
-                                <input
-                                    type="checkbox"
-                                    name="settings.whatsappNotifications"
-                                    checked={formData.settings.whatsappNotifications}
-                                    onChange={(e) => {
-                                        setFormData(prev => ({
-                                            ...prev,
-                                            settings: { ...prev.settings, whatsappNotifications: e.target.checked }
-                                        }))
-                                        setSuccess(false)
-                                    }}
-                                    className="sr-only peer"
-                                />
-                                <div className="w-9 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600"></div>
-                            </label>
-                        </div>
                         <div className="rounded-lg border bg-white p-3 flex items-center justify-between">
                             <div className="space-y-0.5">
                                 <p className="text-xs font-bold text-slate-700">Backup Automático</p>

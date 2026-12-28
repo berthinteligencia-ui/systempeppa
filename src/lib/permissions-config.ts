@@ -9,7 +9,7 @@ export const ALL_FEATURES = [
     { key: "nfs",             label: "Notas Fiscais" },
     { key: "folha_pagamento", label: "Folha de Pagamento" },
     { key: "comprovante",     label: "Extrato em Lote" },
-    { key: "whatsapp",        label: "WhatsApp Business" },
+    { key: "whatsapp",        label: "CRM" },
     { key: "relatorios",      label: "Relatórios" },
     { key: "bancos",          label: "Bancos" },
 ] as const

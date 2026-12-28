@@ -15,7 +15,8 @@ const PAGE_LABELS: Record<string, string> = {
     "/usuarios": "Usuários",
     "/configuracoes": "Configurações",
     "/comprovante": "Comprovante",
-    "/whatsapp-business": "WhatsApp Business",
+    "/crm": "CRM",
+    "/configuracoes/whatsapp": "Conexão do WhatsApp",
 }
 
 export function ActivityLogger() {

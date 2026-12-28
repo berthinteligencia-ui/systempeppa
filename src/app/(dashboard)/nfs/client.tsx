@@ -313,7 +313,7 @@ export function NfsClient({ initialNfs, departments }: { initialNfs: NF[]; depar
               </div>
             </div>
 
-            <Button type="submit" disabled={isSaving} className="w-full gap-2 bg-slate-900 hover:bg-slate-800">
+            <Button type="submit" disabled={isSaving} className="w-full gap-2 bg-blue-600 hover:bg-blue-700">
               {isSaving ? "Salvando..." : <><Upload className="h-4 w-4" /> Salvar Nota Fiscal</>}
             </Button>
           </form>

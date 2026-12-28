@@ -100,9 +100,9 @@ export async function getDashboardData(month?: number, year?: number) {
     const alerts = unitList
         .filter(u => u.status === "PENDENTE")
         .map(u => ({
-            type: "FECHAMENTO PENDENTE",
-            time: "AGUARDANDO",
-            message: `A UNIDADE ${u.name.toUpperCase()} AINDA NÃO REALIZOU O FECHAMENTO DA FOLHA PARA ${effectiveMonth}/${effectiveYear}.`,
+            type: "Fechamento pendente",
+            time: "Aguardando",
+            message: `A unidade ${u.name} ainda não realizou o fechamento da folha de ${effectiveMonth}/${effectiveYear}.`,
             borderColor: "border-amber-500",
             bg: "bg-amber-50",
             badge: "bg-amber-100 text-amber-700"
@@ -111,9 +111,9 @@ export async function getDashboardData(month?: number, year?: number) {
     unitList.forEach(u => {
         if (u.cost > 100000) {
             alerts.push({
-                type: "ALERTA DE CUSTO",
-                time: "HOJE",
-                message: `A UNIDADE ${u.name.toUpperCase()} ULTRAPASSOU R$ 100K EM CUSTO DE FOLHA.`,
+                type: "Alerta de custo",
+                time: "Hoje",
+                message: `A unidade ${u.name} ultrapassou R$ 100 mil em custo de folha.`,
                 borderColor: "border-red-500",
                 bg: "bg-red-50",
                 badge: "bg-red-100 text-red-700"

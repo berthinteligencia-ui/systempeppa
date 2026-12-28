@@ -276,11 +276,33 @@ export function FolhaPagamentoClient({
     const unidadeLabel = departments.find((d) => d.id === unidade)?.name ?? ""
     const canSubmit = !!mes && !!unidade && !!file
 
-    const [nfsOpen, setNfsOpen] = useState(false)
     const [selectedNfId, setSelectedNfId] = useState<string | null>(null)
 
-    const pendingNfs = nfs
-    const selectedNf = nfs.find(n => n.id === selectedNfId) ?? null
+
+    /** Sobe a hierarquia até a unidade principal. */
+    function rootUnitId(id: string): string {
+        const seen = new Set<string>()
+        let current = departments.find(d => d.id === id)
+        while (current?.parentId && !seen.has(current.id)) {
+            seen.add(current.id)
+            const parent = departments.find(d => d.id === current!.parentId)
+            if (!parent) break
+            current = parent
+        }
+        return current?.id ?? id
+    }
+
+    function handleSelectNf(id: string) {
+        setSelectedNfId(id || null)
+        const nf = nfs.find(n => n.id === id)
+        if (!nf) return
+        // Preenche unidade e competência com base na NF selecionada
+        const dept = departments.find(d => d.name === nf.emitente.split(" - ")[0].trim())
+        if (dept) { setUnidade(dept.id); setUnidadePrincipal(rootUnitId(dept.id)) }
+        const nfDate = new Date(nf.dataEmissao)
+        setMes(String(nfDate.getMonth() + 1).padStart(2, "0"))
+        setAno(String(nfDate.getFullYear()))
+    }
 
     // ── File handlers ──────────────────────────────────────────────────────────
     const handleFile = (f: File) => {
@@ -340,6 +362,7 @@ export function FolhaPagamentoClient({
             setMissing(data.missing)
             setExcludedRows([])
             setViewFilter("GERAL")
+            setSelectedSheet(null)
             setPhoneUpdates(data.phoneUpdates ?? [])
             setDebugInfo(data.debug as SheetDebug[])
             // Show column mapping dialog for any sheets that still need it (but analysis still ran for others)
@@ -519,7 +542,7 @@ export function FolhaPagamentoClient({
         setResult(null); setMissing([]); setPhase("form"); setError(null); setDebugInfo(null); setPhoneUpdates([]); setColumnMappingSheets(null); setColumnHints({})
         setManualForm({ nome: "", cpf: "", valor: "", sheet: "", id: "", telefone: "", cargo: "", bankName: "", bankAgency: "", bankAccount: "", pix: "" })
         setExtraForm({ nome: "", cpfCnpj: "", valor: "", sheet: "", cargo: "", pix: "" })
-        setNewSheetName(""); setAnalysisId(null); setIgnoredBankCpfs([]); setNewlyRegisteredCpfs(new Set()); setIgnoredErrorKeys(new Set())
+        setNewSheetName(""); setSelectedSheet(null); setSelectedNfId(null); setAnalysisId(null); setIgnoredBankCpfs([]); setNewlyRegisteredCpfs(new Set()); setIgnoredErrorKeys(new Set())
     }
 
     function detectExcludeReason(row: AnalyzedRow): string {
@@ -960,9 +983,8 @@ export function FolhaPagamentoClient({
             if (data) {
                 const ad = data.data as any
                 const deptId = data.departmentId ?? ""
-                const dept = departments.find(d => d.id === deptId)
-                setAnalysisId(data.id); setMes(String(data.month)); setAno(String(data.year)); setUnidade(deptId)
-                setUnidadePrincipal(dept?.parentId ?? deptId)
+                setAnalysisId(data.id); setMes(String(data.month).padStart(2, "0")); setAno(String(data.year)); setUnidade(deptId)
+                setUnidadePrincipal(rootUnitId(deptId))
                 setFolhaNome(ad.nome || "")
                 setResult({
                     found: ad.found || [],
@@ -973,6 +995,9 @@ export function FolhaPagamentoClient({
                 })
                 setMissing(ad.missing || [])
                 setExcludedRows(ad.excluded || [])
+                setSelectedSheet(null); setViewFilter("GERAL")
+                setSelectedNfId(null) // evita marcar a NF de outra folha ao salvar
+                setFile(null); setDebugInfo(null); setColumnHints({}) // evita reanalisar a planilha anterior sobre esta folha
                 setPhase("result"); setIsHistoryOpen(false)
             }
         } catch (err: any) { alert("Erro ao carregar: " + err.message) }
@@ -1526,27 +1551,19 @@ export function FolhaPagamentoClient({
     // ─────────────────────────────────────────────────────────────────────────
     return (
         <div className="space-y-5">
-            {/* Breadcrumb */}
-            <div className="text-sm text-slate-400">
-                Unidades{unidadeLabel ? <> / <span className="font-semibold text-slate-600">Unidade: {unidadeLabel}</span></> : ""}
-            </div>
-
             {/* Header */}
-            <div className="flex items-start justify-between">
-                <div>
-                    <h1 className="text-2xl font-bold text-slate-800">Processamento de Folha de Pagamento</h1>
-                    <p className="text-sm text-slate-500 mt-0.5">Gestão de notas fiscais e análise de planilhas para fechamento da unidade.</p>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                    <h1 className="text-lg font-semibold tracking-tight text-slate-900">Folha de pagamento</h1>
+                    <p className="truncate text-sm text-slate-500">
+                        {unidadeLabel
+                            ? `${toTitleCase(unidadeLabel)}${mesLabel ? ` · ${mesLabel} de ${ano}` : ""}`
+                            : "Importe a planilha, confira as pendências e feche a folha."}
+                    </p>
                 </div>
-                <div className="flex gap-2">
-                    {showResults && (
-                        <button onClick={reset} className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50 transition-colors">
-                            <RotateCcw className="h-3.5 w-3.5" /> Nova análise
-                        </button>
-                    )}
-                    <button onClick={openHistory} className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50 transition-colors">
-                        Histórico
-                    </button>
-                    <button 
+                <div className="flex flex-wrap gap-2">
+                    <Button
+                        variant="ghost" size="sm"
                         onClick={async () => {
                             if (!confirm("Isso irá DESATIVAR todos os funcionários e resetar o status de pagamento para 'pendente'. Eles serão reativados automaticamente ao lançar a nova folha. Deseja continuar?")) return
                             const res = await resetMonthlyStatus()
@@ -1554,55 +1571,16 @@ export function FolhaPagamentoClient({
                                 alert("Sistema resetado para o novo mês.")
                                 reset()
                             }
-                        }} 
-                        className="flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-100 transition-colors"
+                        }}
+                        className="text-red-600 hover:bg-red-50 hover:text-red-700"
                     >
-                        <RotateCcw className="h-3.5 w-3.5" /> Resetar Mês
-                    </button>
+                        <RotateCcw /> Resetar mês
+                    </Button>
+                    <Button variant="outline" size="sm" onClick={openHistory}><Archive /> Histórico</Button>
+                    {showResults && (
+                        <Button variant="outline" size="sm" onClick={reset}><Plus /> Nova análise</Button>
+                    )}
                 </div>
-            </div>
-
-            {/* Compact selectors */}
-            <div className="flex flex-wrap items-center gap-3">
-                {/* Nível 1 — Unidade Principal */}
-                <select
-                    value={unidadePrincipal}
-                    onChange={e => {
-                        const val = e.target.value
-                        setUnidadePrincipal(val)
-                        setUnidade(val)
-                    }}
-                    className="h-10 min-w-[180px] rounded-md border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 shadow-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20"
-                >
-                    <option value="">Selecionar unidade...</option>
-                    {principalTree.map((root: any) => (
-                        <option key={root.id} value={root.id}>
-                            {toTitleCase(root.name)}
-                        </option>
-                    ))}
-                </select>
-
-                {/* Nível 2 — Sub-unidade (aparece só quando uma principal está selecionada) */}
-                {unidadePrincipal && subUnitList.length > 0 && (
-                    <select
-                        value={unidade !== unidadePrincipal ? unidade : ""}
-                        onChange={e => setUnidade(e.target.value || unidadePrincipal)}
-                        className="h-10 min-w-[180px] rounded-md border border-indigo-200 bg-indigo-50 px-3 py-2 text-sm text-indigo-900 shadow-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
-                    >
-                        <option value="">↳ (toda a unidade)</option>
-                        {subUnitList.map((sub: any) => (
-                            <option key={sub.id} value={sub.id}>
-                                {"   ".repeat(sub.depth)}↳ {sub.name.toUpperCase()}
-                            </option>
-                        ))}
-                    </select>
-                )}
-                <SelectField label="" value={mes} onChange={setMes}
-                    options={[{ value: "", label: "Mês..." }, ...MESES.map(m => ({ value: m.value, label: m.label }))]}
-                />
-                <SelectField label="" value={ano} onChange={setAno}
-                    options={ANOS.map(a => ({ value: String(a), label: String(a) }))}
-                />
             </div>
 
             {/* Error banner */}
@@ -1625,185 +1603,114 @@ export function FolhaPagamentoClient({
                 </div>
             )}
 
-            {/* ── Main two-column layout ─────────────────────────────────────────── */}
-            <div className="grid gap-5 lg:grid-cols-[360px_1fr]">
+            {/* Dados da folha */}
+            <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+                    <FormField label="Unidade" className="lg:col-span-2">
+                        <SelectField label="Unidade" value={unidadePrincipal}
+                            onChange={val => { setUnidadePrincipal(val); setUnidade(val) }}
+                            options={[{ value: "", label: "Selecione..." }, ...principalTree.map((r: any) => ({ value: r.id, label: toTitleCase(r.name) }))]}
+                        />
+                    </FormField>
+                    <FormField label="Mês">
+                        <SelectField label="Mês" value={mes} onChange={setMes}
+                            options={[{ value: "", label: "Selecione..." }, ...MESES]}
+                        />
+                    </FormField>
+                    <FormField label="Ano">
+                        <SelectField label="Ano" value={ano} onChange={setAno}
+                            options={ANOS.map(a => ({ value: String(a), label: String(a) }))}
+                        />
+                    </FormField>
+                    <FormField label="Nota fiscal (opcional)" className="sm:col-span-2">
+                        <SelectField label="Nota fiscal" value={selectedNfId ?? ""} onChange={handleSelectNf}
+                            options={[
+                                { value: "", label: nfs.length === 0 ? "Nenhuma nota cadastrada" : "Nenhuma" },
+                                ...nfs.map(nf => ({
+                                    value: nf.id,
+                                    label: `#${nf.numero} — ${nf.emitente.split(" - ")[0].trim()} (${nf.status === "APROVADA" || nf.status === "ANALISADA" ? "Paga" : "Pendente"})`,
+                                })),
+                            ]}
+                        />
+                    </FormField>
+                    {/* Sub-unidade (aparece só quando a principal tem subunidades) */}
+                    {unidadePrincipal && subUnitList.length > 0 && (
+                        <FormField label="Subunidade" className="sm:col-span-2 lg:col-span-6">
+                            <SelectField label="Subunidade" value={unidade !== unidadePrincipal ? unidade : ""}
+                                onChange={val => setUnidade(val || unidadePrincipal)}
+                                options={[
+                                    { value: "", label: "Toda a unidade" },
+                                    ...subUnitList.map((sub: any) => ({ value: sub.id, label: `${"\u00a0\u00a0\u00a0".repeat(sub.depth)}${sub.name.toUpperCase()}` })),
+                                ]}
+                            />
+                        </FormField>
+                    )}
+                </div>
 
-                {/* LEFT COLUMN */}
-                <div className="space-y-4">
-
-                    {/* Pending NFs — lista suspensa */}
-                    <div className="rounded-xl border bg-white shadow-sm overflow-hidden">
+                <input
+                    ref={inputRef} type="file" accept=".xlsx,.xls,.csv" className="hidden"
+                    onChange={(e) => { const f = e.target.files?.[0]; if (f) handleFile(f); e.target.value = "" }}
+                />
+                <div className="flex flex-col gap-2 sm:flex-row">
+                    {!file ? (
                         <button
                             type="button"
-                            onClick={() => setNfsOpen(o => !o)}
-                            className="flex w-full items-center justify-between px-5 py-4 hover:bg-slate-50 transition-colors"
+                            onClick={() => inputRef.current?.click()}
+                            onDrop={onDrop}
+                            onDragOver={(e) => { e.preventDefault(); setIsDragging(true) }}
+                            onDragLeave={() => setIsDragging(false)}
+                            className={cn(
+                                "flex w-full min-w-0 items-center justify-center gap-2 rounded-lg border border-dashed sm:flex-1 px-3 text-sm text-slate-600 transition-colors",
+                                showResults ? "h-10" : "h-20",
+                                isDragging ? "border-blue-500 bg-blue-50" : "border-slate-300 bg-slate-50 hover:border-blue-400 hover:bg-blue-50/50"
+                            )}
                         >
-                            <div className="flex items-center gap-2">
-                                <Receipt className="h-4 w-4 text-blue-500" />
-                                <span className="font-semibold text-slate-800 text-sm">Notas Fiscais Cadastradas</span>
-                            </div>
-                            <div className="flex items-center gap-2">
-                                {pendingNfs.length > 0 && (
-                                    <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-bold text-blue-600">
-                                        {pendingNfs.length} nota{pendingNfs.length > 1 ? "s" : ""}
-                                    </span>
-                                )}
-                                <ChevronDown className={`h-4 w-4 text-slate-400 transition-transform duration-200 ${nfsOpen ? "rotate-180" : ""}`} />
-                            </div>
+                            <FileUp className="h-4 w-4 shrink-0 text-blue-600" />
+                            <span>Arraste a planilha ou <span className="font-medium text-blue-600">escolha um arquivo</span></span>
+                            <span className="hidden text-xs text-slate-400 md:inline">.xlsx, .xls ou .csv</span>
                         </button>
-
-                        {nfsOpen && (
-                            pendingNfs.length === 0 ? (
-                                <div className="flex flex-col items-center justify-center py-6 text-slate-400 border-t">
-                                    <p className="text-xs">Nenhuma nota cadastrada no sistema</p>
-                                </div>
-                            ) : (
-                                <div className="border-t max-h-64 overflow-y-auto">
-                                    <table className="w-full text-sm">
-                                        <thead className="sticky top-0 z-10">
-                                            <tr className="border-b bg-slate-50 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-                                                <th className="px-4 py-2.5">N° NF</th>
-                                                <th className="px-4 py-2.5">Unidade</th>
-                                                <th className="px-4 py-2.5">Status</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody className="divide-y">
-                                            {pendingNfs.map(nf => {
-                                                const unidadeNome = nf.emitente.split(" - ")[0].trim()
-                                                const pago = nf.status === "APROVADA" || nf.status === "ANALISADA"
-                                                const isSelected = selectedNfId === nf.id
-                                                return (
-                                                    <tr
-                                                        key={nf.id}
-                                                        onClick={() => {
-                                                            setSelectedNfId(nf.id)
-                                                            setNfsOpen(false)
-                                                            // Auto-preenche unidade com base na NF selecionada
-                                                            const nfUnitName = nf.emitente.split(" - ")[0].trim()
-                                                            const dept = departments.find(d => d.name === nfUnitName)
-                                                            if (dept) setUnidade(dept.id)
-                                                            // Auto-preenche mês de referência da NF
-                                                            const nfDate = new Date(nf.dataEmissao)
-                                                            const nfMes = String(nfDate.getMonth() + 1).padStart(2, "0")
-                                                            const nfAno = String(nfDate.getFullYear())
-                                                            setMes(nfMes)
-                                                            setAno(nfAno)
-                                                        }}
-                                                        className={`cursor-pointer transition-colors ${isSelected ? "bg-blue-50 border-l-2 border-l-blue-600" : "hover:bg-slate-50"}`}
-                                                    >
-                                                        <td className="px-4 py-2.5 font-medium text-slate-800 flex items-center gap-1.5">
-                                                            {isSelected && <CheckCircle2 className="h-3.5 w-3.5 text-blue-500 shrink-0" />}
-                                                            {nf.numero}
-                                                        </td>
-                                                        <td className="px-4 py-2.5 text-xs text-slate-500 max-w-[100px] truncate">{unidadeNome}</td>
-                                                        <td className="px-4 py-2.5">
-                                                            <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${pago ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"}`}>
-                                                                <span className={`h-1.5 w-1.5 rounded-full ${pago ? "bg-green-500" : "bg-amber-500"}`} />
-                                                                {pago ? "Paga" : "Pendente"}
-                                                            </span>
-                                                        </td>
-                                                    </tr>
-                                                )
-                                            })}
-                                        </tbody>
-                                    </table>
-                                </div>
-                            )
-                        )}
-                    </div>
-
-                    {/* Selected NF indicator */}
-                    {selectedNf && (
-                        <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-2 min-w-0">
-                                <CheckCircle2 className="h-4 w-4 text-blue-500 shrink-0" />
-                                <div className="min-w-0">
-                                    <p className="text-xs text-slate-500">NF vinculada</p>
-                                    <p className="text-sm font-bold text-slate-800 truncate">
-                                        #{selectedNf.numero} — {selectedNf.emitente.split(" - ")[0].trim()}
-                                    </p>
-                                </div>
-                            </div>
-                            <button
-                                onClick={() => setSelectedNfId(null)}
-                                className="shrink-0 rounded-lg p-1 text-slate-400 hover:bg-blue-100 hover:text-slate-600 transition-colors"
-                            >
-                                <X className="h-3.5 w-3.5" />
+                    ) : (
+                        <div className="flex h-10 w-full min-w-0 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 sm:flex-1">
+                            <FileSpreadsheet className="h-4 w-4 shrink-0 text-emerald-600" />
+                            <span className="truncate text-sm font-medium text-slate-900">{file.name}</span>
+                            <span className="shrink-0 text-xs text-slate-500">{fmtFile(file.size)}</span>
+                            <button type="button" aria-label="Remover arquivo" onClick={() => { setFile(null); setAnalysisId(null) }}
+                                className="ml-auto shrink-0 rounded-md p-1 text-slate-400 hover:bg-slate-200 hover:text-slate-700">
+                                <X className="h-4 w-4" />
                             </button>
                         </div>
                     )}
-
-                    {/* Upload */}
-                    <div className="rounded-xl border bg-white shadow-sm overflow-hidden">
-                        <div className="flex items-center gap-2 px-5 py-4 border-b">
-                            <FileSpreadsheet className="h-4 w-4 text-blue-500" />
-                            <h3 className="font-semibold text-slate-800">Análise de Folha (Excel)</h3>
-                        </div>
-                        <div className="p-4 space-y-3">
-                            <input
-                                ref={inputRef} type="file" accept=".xlsx,.xls,.csv" className="hidden"
-                                onChange={(e) => { const f = e.target.files?.[0]; if (f) handleFile(f) }}
-                            />
-                            {!file ? (
-                                <div
-                                    onClick={() => inputRef.current?.click()}
-                                    onDrop={onDrop}
-                                    onDragOver={(e) => { e.preventDefault(); setIsDragging(true) }}
-                                    onDragLeave={() => setIsDragging(false)}
-                                    className={`flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed py-8 transition-all ${isDragging ? "border-blue-400 bg-blue-50" : "border-slate-200 bg-slate-50 hover:border-blue-300 hover:bg-blue-100/30"}`}
-                                >
-                                    <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-blue-100">
-                                        <FileSpreadsheet className="h-6 w-6 text-blue-500" />
-                                    </div>
-                                    <div className="text-center">
-                                        <p className="text-sm font-semibold text-slate-700">Carregar Planilha ou clique</p>
-                                        <p className="text-xs text-slate-400 mt-0.5">Formatos aceitos: .xlsx, .csv</p>
-                                    </div>
-                                </div>
-                            ) : (
-                                <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
-                                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-green-50">
-                                        <FileSpreadsheet className="h-5 w-5 text-green-600" />
-                                    </div>
-                                    <div className="flex-1 overflow-hidden">
-                                        <p className="truncate text-sm font-semibold text-slate-800">{file.name}</p>
-                                        <p className="text-xs text-slate-400">{fmtFile(file.size)}</p>
-                                    </div>
-                                    <button onClick={() => { setFile(null); setAnalysisId(null); }} className="shrink-0 rounded-lg p-1.5 text-slate-400 hover:bg-slate-200">
-                                        <X className="h-4 w-4" />
-                                    </button>
-                                </div>
-                            )}
-                            <button
-                                onClick={handleAnalyzeClick}
-                                disabled={!file || phase === "loading"}
-                                className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-40 transition-colors"
-                            >
-                                {phase === "loading" ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileSpreadsheet className="h-4 w-4" />}
-                                {phase === "loading" ? "Analisando..." : file ? "Analisar" : "Importar Planilha"}
-                            </button>
-                        </div>
-                    </div>
+                    <Button onClick={handleAnalyzeClick} disabled={!file || phase === "loading"} className={cn("sm:w-40", !file && !showResults ? "h-10 sm:h-20" : "h-10")}>
+                        {phase === "loading" ? <><Loader2 className="animate-spin" /> Analisando...</> : "Analisar folha"}
+                    </Button>
                 </div>
+            </section>
 
-                {/* RIGHT COLUMN */}
-                <div className="rounded-xl border bg-white shadow-sm overflow-hidden flex flex-col">
-                    <div className="flex items-center justify-between px-5 py-4 border-b gap-3 flex-wrap">
-                        <div className="flex items-center gap-2">
-                            <FileSpreadsheet className="h-4 w-4 text-blue-500" />
-                            <h3 className="font-semibold text-slate-800">Planilha Analisada para Fechamento</h3>
-                        </div>
-                        {showResults && result && (
-                            <div className="flex items-center gap-2 flex-wrap">
-                                {/* Total em destaque */}
-                                <div className="flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5">
-                                    <span className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Total</span>
-                                    <span className="text-sm font-bold text-blue-600">{fmtBRL(result.total)}</span>
-                                </div>
-
-                                {/* Corrigir colunas */}
+            {/* Resultado */}
+            <section className="flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white">
+                    {showResults && result && (
+                        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
+                            <div>
+                                <p className="text-xl font-semibold tabular-nums tracking-tight text-slate-900">{fmtBRL(result.total)}</p>
+                                <p className="text-xs text-slate-500">{resultRows.length} colaborador{resultRows.length !== 1 ? "es" : ""} na folha</p>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                                <SelectField label="Visão" value={viewFilter} onChange={setViewFilter} className="w-48"
+                                    options={[
+                                        { value: "RESUMO", label: "Resumo" },
+                                        { value: "GERAL", label: "Geral" },
+                                        { value: "EXCLUIDOS", label: "Excluídos" },
+                                        { value: "NOVOS", label: "Novos (Não cadastrados)" },
+                                        { value: "BANCO", label: "Banco (Todos)" },
+                                        { value: "NAO_IDENTIFICADO", label: "Banco não identificado" },
+                                        { value: "MENTORE", label: "Mentore" },
+                                        { value: "BANCO DO BRASIL", label: "Banco do Brasil" },
+                                        { value: "CAIXA", label: "Caixa" },
+                                        { value: "BRADESCO", label: "Bradesco" },
+                                    ]}
+                                />
                                 {debugInfo && debugInfo.length > 0 && (
-                                    <button
+                                    <Button variant="outline"
                                         onClick={() => {
                                             // Pre-populate draft with current detected values
                                             const draft: ColumnHints = {}
@@ -1823,155 +1730,67 @@ export function FolhaPagamentoClient({
                                             setCorrectionDraft(draft)
                                             setIsColumnCorrectionOpen(true)
                                         }}
-                                        className="flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-700 hover:bg-amber-100 transition-colors"
                                     >
-                                        <Edit className="h-3.5 w-3.5" /> Corrigir colunas
-                                    </button>
+                                        <Edit /> Corrigir colunas
+                                    </Button>
                                 )}
-
-                                <div className="w-px h-5 bg-slate-200" />
-
-                                <SelectField
-                                    label="Visão"
-                                    value={viewFilter}
-                                    onChange={setViewFilter}
-                                    options={[
-                                        { value: "RESUMO", label: "Resumo" },
-                                        { value: "GERAL", label: "Geral" },
-                                        { value: "EXCLUIDOS", label: "Excluídos" },
-                                        { value: "NOVOS", label: "Novos (Não cadastrados)" },
-                                        { value: "BANCO", label: "Banco (Todos)" },
-                                        { value: "NAO_IDENTIFICADO", label: "Banco não identificado" },
-                                        { value: "MENTORE", label: "Mentore" },
-                                        { value: "BANCO DO BRASIL", label: "Banco do Brasil" },
-                                        { value: "CAIXA", label: "Caixa" },
-                                        { value: "BRADESCO", label: "Bradesco" },
-                                    ]}
-                                />
-
-                                <button onClick={handleExportExcel} className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 transition-colors">
-                                    <Download className="h-3.5 w-3.5" /> Exportar
-                                </button>
-                                <button
-                                    onClick={() => setIsAiOpen(true)}
-                                    className="flex items-center gap-1.5 rounded-lg border border-purple-200 bg-purple-50 px-3 py-1.5 text-xs font-semibold text-purple-700 hover:bg-purple-100 transition-colors"
-                                >
-                                    <Sparkles className="h-3.5 w-3.5" /> IA
-                                </button>
-                            </div>
-                        )}
-                    </div>
-
-                    {/* Resumo por Banco */}
-                    {showResults && bankSummary.length > 0 && (
-                        <div className="px-5 py-3 border-b bg-white flex flex-wrap items-center gap-6 animate-in slide-in-from-top-1 duration-300">
-                            <div className="flex items-center gap-2">
-                                <Users className="h-4 w-4 text-slate-400" />
-                                <span className="text-xs font-black text-slate-700 uppercase tracking-tighter">
-                                    {selectedSheet ? filteredRows.length : resultRows.length} Colaboradores
-                                </span>
-                            </div>
-                            <div className="flex flex-wrap gap-5">
-                                {bankSummary.map((s, i) => (
-                                    <div key={i} className="flex items-center gap-2 border-l border-slate-200 pl-5 first:border-0 first:pl-0">
-                                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{s.bank}</span>
-                                        <span className="text-xs font-black text-blue-600 tabular-nums">{s.count}</span>
-                                    </div>
-                                ))}
+                                <Button variant="outline" onClick={() => setIsAiOpen(true)}><Sparkles /> IA</Button>
+                                <Button variant="outline" onClick={handleExportExcel}><Download /> Exportar</Button>
                             </div>
                         </div>
                     )}
 
-                    {/* Resumo por Aba */}
+                    {/* Filtro por aba */}
                     {showResults && result && result.sheetSummary.length > 0 && (
-                        <div className="px-5 py-4 border-b bg-white animate-in fade-in slide-in-from-top-1 duration-300">
-                            <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-3">Resumo por Aba</p>
-                            <div className="flex flex-wrap gap-2">
-                                {/* Card Todas */}
-                                <button
-                                    onClick={() => setSelectedSheet(null)}
-                                    className={cn(
-                                        "flex flex-col items-start rounded-xl border px-4 py-3 text-left transition-all min-w-[130px]",
-                                        selectedSheet === null
-                                            ? "border-blue-300 bg-blue-50 shadow-sm"
-                                            : "border-slate-200 bg-slate-50 hover:border-slate-300 hover:bg-slate-100"
-                                    )}
-                                >
-                                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Todas as abas</span>
-                                    <span className="text-xl font-black text-slate-800 mt-1">{resultRows.length}</span>
-                                    <span className="text-[10px] text-slate-500 font-semibold">colaboradores</span>
-                                    <span className="text-xs font-black text-blue-600 mt-1">{fmtBRL(result.total)}</span>
-                                </button>
-                                {/* Um card por aba */}
-                                {result.sheetSummary.map((s) => (
+                        <div className="flex gap-1.5 overflow-x-auto border-b border-slate-200 px-4 py-2.5">
+                            {[{ sheet: null as string | null, count: resultRows.length, total: result.total }, ...result.sheetSummary].map(s => {
+                                const active = selectedSheet === s.sheet
+                                return (
                                     <button
-                                        key={s.sheet}
-                                        onClick={() => setSelectedSheet(prev => prev === s.sheet ? null : s.sheet)}
+                                        key={s.sheet ?? "__todas__"}
+                                        type="button"
+                                        aria-pressed={active}
+                                        title={s.sheet ?? undefined}
+                                        onClick={() => setSelectedSheet(active ? null : s.sheet)}
                                         className={cn(
-                                            "flex flex-col items-start rounded-xl border px-4 py-3 text-left transition-all min-w-[130px]",
-                                            selectedSheet === s.sheet
-                                                ? "border-blue-300 bg-blue-50 shadow-sm"
-                                                : "border-slate-200 bg-white hover:border-blue-200 hover:bg-blue-50/40"
+                                            "shrink-0 rounded-lg border px-3 py-1.5 text-left transition-colors",
+                                            active ? "border-blue-600 bg-blue-50" : "border-slate-200 hover:bg-slate-50"
                                         )}
                                     >
-                                        <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 truncate max-w-[160px]" title={s.sheet}>{s.sheet}</span>
-                                        <span className="text-xl font-black text-slate-800 mt-1">{s.count}</span>
-                                        <span className="text-[10px] text-slate-500 font-semibold">colaboradores</span>
-                                        <span className="text-xs font-black text-emerald-600 mt-1">{fmtBRL(s.total)}</span>
+                                        <span className={cn("block max-w-[180px] truncate text-[13px] font-medium", active ? "text-blue-700" : "text-slate-900")}>
+                                            {s.sheet ?? "Todas as abas"}
+                                        </span>
+                                        <span className="block text-xs tabular-nums text-slate-500">{s.count} · {fmtBRL(s.total)}</span>
                                     </button>
-                                ))}
-                            </div>
+                                )
+                            })}
                         </div>
                     )}
 
-                    {/* Loading/Analyzing Phase */}
+                    {/* Resumo por banco */}
+                    {showResults && bankSummary.length > 0 && (
+                        <div className="flex flex-wrap gap-x-4 gap-y-1 border-b border-slate-200 px-4 py-2 text-xs text-slate-500">
+                            {bankSummary.map(s => (
+                                <span key={s.bank}>{s.bank} <span className="font-medium tabular-nums text-slate-900">{s.count}</span></span>
+                            ))}
+                        </div>
+                    )}
+
                     {phase === "loading" && (
-                        <div className="flex flex-1 flex-col items-center justify-center py-20 animate-in fade-in zoom-in duration-700">
-                            <div className="relative h-40 w-40">
-                                {/* Outer glowing ring */}
-                                <div className="absolute inset-0 rounded-full border-8 border-blue-50/50" />
-                                <div className="absolute inset-0 rounded-full border-8 border-t-blue-600 animate-spin shadow-[0_0_20px_rgba(37,99,235,0.2)]" />
-                                
-                                {/* Inner counter-rotating ring */}
-                                <div className="absolute inset-4 rounded-full border-4 border-slate-50" />
-                                <div className="absolute inset-4 rounded-full border-4 border-b-indigo-500 animate-spin-reverse opacity-70" style={{ animationDuration: '3s' }} />
-                                
-                                {/* Central content */}
-                                <div className="absolute inset-0 flex flex-col items-center justify-center">
-                                    <Sparkles className="h-10 w-10 text-blue-600 animate-pulse mb-1" />
-                                    <div className="h-1 w-12 bg-blue-100 rounded-full overflow-hidden">
-                                        <div className="h-full bg-blue-600 animate-shimmer" style={{ width: '50%' }} />
-                                    </div>
-                                </div>
-                            </div>
-                            
-                            <div className="mt-12 text-center max-w-sm px-6">
-                                <h3 className="text-2xl font-black bg-clip-text text-transparent bg-gradient-to-r from-blue-700 to-indigo-600 tracking-tight">IA ANALISANDO FOLHA</h3>
-                                
-                                <div className="flex items-center justify-center gap-1.5 mt-4">
-                                    <span className="h-2 w-2 rounded-full bg-blue-600 animate-bounce [animation-delay:-0.3s]" />
-                                    <span className="h-2 w-2 rounded-full bg-blue-600 animate-bounce [animation-delay:-0.15s]" />
-                                    <span className="h-2 w-2 rounded-full bg-blue-600 animate-bounce" />
-                                </div>
-                                
-                                <p className="text-slate-500 mt-6 text-sm font-medium leading-relaxed">
-                                    Estamos processando cada linha, validando CPFs e organizando os dados bancários para o seu fechamento.
-                                </p>
-                                
-                                <div className="mt-8 flex items-center justify-center gap-2 text-[10px] font-bold text-slate-400 uppercase tracking-widest bg-slate-50 px-4 py-2 rounded-full border border-slate-100">
-                                    <FileSpreadsheet className="h-3 w-3" />
-                                    Verificando Consistência
-                                </div>
+                        <div role="status" className="flex flex-col items-center justify-center gap-3 py-16 text-center">
+                            <Loader2 className="h-6 w-6 animate-spin text-blue-600" />
+                            <div>
+                                <p className="text-sm font-medium text-slate-900">Analisando a folha</p>
+                                <p className="mt-0.5 text-[13px] text-slate-500">Validando CPFs, valores e dados bancários.</p>
                             </div>
                         </div>
                     )}
 
-                    {/* Empty state */}
                     {(phase === "form" || phase === "confirm") && (
-                        <div className="flex flex-1 flex-col items-center justify-center gap-3 py-20 text-slate-400">
-                            <FileSpreadsheet className="h-14 w-14 opacity-15" />
-                            <p className="text-sm font-medium">Importe uma planilha para ver os dados analisados</p>
-                            <p className="text-xs">Selecione unidade, período e arquivo</p>
+                        <div className="flex flex-col items-center justify-center gap-1 py-16 text-center">
+                            <FileSpreadsheet className="mb-1 h-6 w-6 text-slate-300" />
+                            <p className="text-sm font-medium text-slate-700">Nenhuma planilha analisada</p>
+                            <p className="text-[13px] text-slate-500">O resultado aparece aqui depois da análise. Para reabrir uma folha, use o Histórico.</p>
                         </div>
                     )}
 
@@ -1979,82 +1798,54 @@ export function FolhaPagamentoClient({
                     {showResults && result && (() => {
                         // ESTADO 1 — Sem nenhuma pendência → pronto para fechar
                         if (totalDiversions === 0) return (
-                            <div className="mx-5 mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4 animate-in fade-in duration-300">
-                                <div className="flex items-center justify-between gap-3 flex-wrap">
-                                    <div className="flex items-center gap-2.5">
-                                        <div className="size-8 rounded-full bg-emerald-100 flex items-center justify-center shrink-0">
-                                            <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                                        </div>
-                                        <div>
-                                            <p className="text-sm font-bold text-emerald-900">Análise concluída — nenhuma pendência</p>
-                                            <p className="text-[11px] text-emerald-700">{result.found.length} colaboradores conferidos e prontos. A folha pode ser fechada agora.</p>
-                                        </div>
-                                    </div>
-                                    <button onClick={handleSaveClosing} disabled={isSaving}
-                                        className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-60 transition-colors shadow-sm shrink-0">
-                                        {isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
-                                        Fechar Folha
-                                    </button>
-                                </div>
-                            </div>
+                            <StatusBanner tone="success" title="Nenhuma pendência"
+                                description={`${result.found.length} colaboradores conferidos. A folha pode ser fechada.`}>
+                                <Button size="sm" onClick={handleSaveClosing} disabled={isSaving} className="bg-emerald-600 hover:bg-emerald-700">
+                                    {isSaving ? <Loader2 className="animate-spin" /> : <CheckCircle2 />} Fechar folha
+                                </Button>
+                            </StatusBanner>
                         )
+
+                        const avisos = [
+                            nameMismatchCount > 0 && `${nameMismatchCount} com nome divergente`,
+                            valMismatchCount > 0 && `${valMismatchCount} com valor divergente`,
+                            missingBankCount > 0 && `${missingBankCount} sem dados bancários`,
+                        ].filter(Boolean).join(", ")
 
                         // ESTADO 2 — Só faltam cadastros (erros bloqueantes zerados) → cadastrar e fechar
                         if (nonRegistrationBlockingErrors === 0 && activeMissing.length > 0) return (
-                            <div className="mx-5 mt-4 rounded-xl border border-blue-200 bg-blue-50 p-4 animate-in fade-in duration-300">
-                                <div className="flex items-center gap-2 mb-3">
-                                    <div className="size-8 rounded-full bg-blue-100 flex items-center justify-center shrink-0">
-                                        <UserPlus className="h-4 w-4 text-blue-600" />
-                                    </div>
-                                    <div>
-                                        <p className="text-sm font-bold text-blue-900">Erros conferidos — {activeMissing.length} funcionário{activeMissing.length !== 1 ? "s" : ""} aguardando cadastro</p>
-                                        <p className="text-[11px] text-blue-700">
-                                            Todos os erros foram revisados. Cadastre os colaboradores abaixo e feche a folha em um único passo.
-                                            {(nameMismatchCount > 0 || valMismatchCount > 0 || missingBankCount > 0) && (
-                                                <span className="ml-1 opacity-70">
-                                                    ({[nameMismatchCount > 0 && `${nameMismatchCount} div. nome`, valMismatchCount > 0 && `${valMismatchCount} div. valor`, missingBankCount > 0 && `${missingBankCount} s/ banco`].filter(Boolean).join(", ")} — apenas avisos)
-                                                </span>
-                                            )}
-                                        </p>
-                                    </div>
-                                </div>
-                                <div className="flex gap-2 flex-wrap">
-                                    <button onClick={handleRegisterAll} disabled={registering}
-                                        className="flex items-center gap-1.5 rounded-lg border border-blue-200 bg-white px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-50 disabled:opacity-60 transition-colors">
-                                        <UserPlus className="h-3.5 w-3.5" /> Cadastrar Selecionados
-                                    </button>
-                                    {missingBankCount > 0 && (
-                                        <button onClick={() => { setActiveErrorTab("missingBanks"); setIsErrorCorrectionOpen(true) }}
-                                            className="flex items-center gap-1.5 rounded-lg border border-blue-200 bg-white px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-50 transition-colors">
-                                            <Building2 className="h-3.5 w-3.5" /> Corrigir Bancos
-                                        </button>
-                                    )}
-                                </div>
-                            </div>
+                            <StatusBanner tone="info"
+                                title={`${activeMissing.length} funcionário${activeMissing.length !== 1 ? "s" : ""} aguardando cadastro`}
+                                description={`Os demais erros foram revisados.${avisos ? ` Apenas avisos: ${avisos}.` : ""}`}>
+                                {missingBankCount > 0 && (
+                                    <Button variant="outline" size="sm" onClick={() => { setActiveErrorTab("missingBanks"); setIsErrorCorrectionOpen(true) }}>
+                                        <Building2 /> Corrigir bancos
+                                    </Button>
+                                )}
+                                <Button size="sm" onClick={handleRegisterAll} disabled={registering}>
+                                    {registering ? <Loader2 className="animate-spin" /> : <UserPlus />} Cadastrar funcionários
+                                </Button>
+                            </StatusBanner>
                         )
 
                         // ESTADO 3 — Erros bloqueantes presentes → aviso âmbar
+                        const pendencias = [
+                            errorGroups.unregistered.length > 0 && `${errorGroups.unregistered.length} não cadastrado(s)`,
+                            invalidCpfCount > 0 && `${invalidCpfCount} CPF(s) inválido(s)`,
+                            nameMismatchCount > 0 && `${nameMismatchCount} divergência(s) de nome`,
+                            valMismatchCount > 0 && `${valMismatchCount} divergência(s) de valor`,
+                            duplicateCpfCount > 0 && `${duplicateCpfCount} CPF(s) duplicado(s) na mesma aba`,
+                            crossAbaDuplicateCount > 0 && `${crossAbaDuplicateCount} CPF(s) duplicado(s) entre abas`,
+                            result.extras.length > 0 && `${result.extras.length} sem CPF identificado`,
+                        ].filter(Boolean).join(" · ")
                         return (
-                            <div className="mx-5 mt-4 space-y-3">
-                                {/* Banner de erros bloqueantes */}
-                                <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
-                                    <div className="flex items-center gap-2 mb-3">
-                                        <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
-                                        <div>
-                                            <h3 className="text-sm font-bold text-amber-900">Atenção Necessária ({totalDiversions})</h3>
-                                            <p className="text-[11px] text-amber-700">
-                                                {errorGroups.unregistered.length > 0 && `${errorGroups.unregistered.length} não cadastrado(s). `}
-                                                {invalidCpfCount > 0 && `${invalidCpfCount} CPF(s) inválido(s). `}
-                                                {nameMismatchCount > 0 && `${nameMismatchCount} divergência(s) de nome. `}
-                                                {valMismatchCount > 0 && `${valMismatchCount} divergência(s) de valor. `}
-                                                {duplicateCpfCount > 0 && `${duplicateCpfCount} CPF(s) dup. mesma aba. `}
-                                                {crossAbaDuplicateCount > 0 && `${crossAbaDuplicateCount} CPF(s) dup. entre abas. `}
-                                                {(result?.extras?.length ?? 0) > 0 && `${result!.extras.length} sem CPF identificado.`}
-                                            </p>
-                                        </div>
-                                    </div>
-                                    <div className="flex gap-2 flex-wrap">
-                                        <button onClick={() => {
+                            <>
+                                <StatusBanner tone="warning" title={`${totalDiversions} pendência${totalDiversions !== 1 ? "s" : ""} para revisar`} description={pendencias}>
+                                    <Button variant="ghost" size="sm" onClick={handleIgnoreAndContinue} disabled={registering}>Ignorar e continuar</Button>
+                                    <Button variant="outline" size="sm" onClick={() => setShowSaveModal(true)} disabled={isSaving || registering}>
+                                        <Save /> Salvar com erros
+                                    </Button>
+                                    <Button size="sm" onClick={() => {
                                                 const tabs = [
                                                     { id: "unregistered", count: errorGroups.unregistered.length },
                                                     { id: "invalidCpfs", count: invalidCpfCount },
@@ -2065,49 +1856,28 @@ export function FolhaPagamentoClient({
                                                 const first = tabs.find(t => t.count > 0)
                                                 if (first) setActiveErrorTab(first.id)
                                                 setIsErrorCorrectionOpen(true)
-                                            }} disabled={registering}
-                                            className="flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-100/50 px-3 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-200 disabled:opacity-60 transition-colors">
-                                            <Edit className="h-3.5 w-3.5" /> Corrigir Erros
-                                        </button>
-                                        <button onClick={handleIgnoreAndContinue} disabled={registering}
-                                            className="flex items-center gap-1.5 rounded-lg border border-amber-200 bg-white px-3 py-2 text-xs font-semibold text-amber-700 hover:bg-amber-50 disabled:opacity-60 transition-colors">
-                                            <Users className="h-3.5 w-3.5" /> Ignorar e continuar
-                                        </button>
-                                        <button onClick={() => setShowSaveModal(true)} disabled={isSaving || registering}
-                                            className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-60 transition-colors">
-                                            <Save className="h-3.5 w-3.5" /> Salvar com erros
-                                        </button>
-                                    </div>
-                                </div>
+                                            }} disabled={registering}>
+                                        <Edit /> Corrigir erros
+                                    </Button>
+                                </StatusBanner>
 
                                 {/* Aviso separado de dados bancários — não é erro bloqueante */}
                                 {missingBankCount > 0 && (
-                                    <div className="rounded-xl border border-blue-200 bg-blue-50 p-3 flex items-center justify-between gap-3 flex-wrap">
-                                        <div className="flex items-center gap-2">
-                                            <Building2 className="h-4 w-4 text-blue-500 shrink-0" />
-                                            <p className="text-xs text-blue-800 font-medium">
-                                                <span className="font-bold">{missingBankCount} colaborador{missingBankCount !== 1 ? "es" : ""}</span> sem conta bancária nem chave PIX.
-                                                <span className="text-blue-600 ml-1">Isso não impede o fechamento.</span>
-                                            </p>
-                                        </div>
-                                        <div className="flex items-center gap-2">
-                                            <button
-                                                onClick={() => { setActiveErrorTab("missingBanks"); setIsErrorCorrectionOpen(true) }}
-                                                className="flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 transition-colors">
-                                                <Building2 className="h-3.5 w-3.5" /> Atualizar Bancos
-                                            </button>
-                                            <button
-                                                onClick={() => setIgnoredBankCpfs(resultRows.filter(r => (r as any).isMissingBank).map(r => r.cpf))}
-                                                className="flex items-center gap-1.5 rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50 transition-colors">
-                                                <X className="h-3.5 w-3.5" /> Ignorar todos
-                                            </button>
-                                        </div>
-                                    </div>
+                                    <StatusBanner tone="info"
+                                        title={`${missingBankCount} colaborador${missingBankCount !== 1 ? "es" : ""} sem conta bancária nem PIX`}
+                                        description="Isso não impede o fechamento.">
+                                        <Button variant="ghost" size="sm"
+                                            onClick={() => setIgnoredBankCpfs(resultRows.filter(r => (r as any).isMissingBank).map(r => r.cpf))}>
+                                            Ignorar todos
+                                        </Button>
+                                        <Button variant="outline" size="sm" onClick={() => { setActiveErrorTab("missingBanks"); setIsErrorCorrectionOpen(true) }}>
+                                            <Building2 /> Atualizar bancos
+                                        </Button>
+                                    </StatusBanner>
                                 )}
-                            </div>
+                            </>
                         )
                     })()}
-
 
                     {/* ─── RESUMO view ─── */}
                     {showResults && result && viewFilter === "RESUMO" && (() => {
@@ -2115,21 +1885,21 @@ export function FolhaPagamentoClient({
                         const totalExcluido = excludedRows.reduce((acc, r) => acc + r.valor, 0)
                         const totalGeral = totalFolha + totalExcluido
                         return (
-                            <div className="p-5 space-y-5 animate-in fade-in duration-200">
+                            <div className="space-y-4 p-4 animate-in fade-in duration-200">
                                 {/* Totalizadores */}
                                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                                     <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4">
-                                        <p className="text-[10px] font-black uppercase tracking-widest text-emerald-600 mb-1">Folha Fechada</p>
+                                        <p className="text-[11px] font-medium text-emerald-600 mb-1">Total da folha</p>
                                         <p className="text-2xl font-black text-emerald-800">{fmtBRL(totalFolha)}</p>
                                         <p className="text-[11px] text-emerald-600 mt-1">{result.found.length + activeMissing.length} colaborador{result.found.length + activeMissing.length !== 1 ? "es" : ""}</p>
                                     </div>
                                     <div className="rounded-xl border border-red-200 bg-red-50 p-4">
-                                        <p className="text-[10px] font-black uppercase tracking-widest text-red-500 mb-1">Total Excluído</p>
+                                        <p className="text-[11px] font-medium text-red-500 mb-1">Total excluído</p>
                                         <p className="text-2xl font-black text-red-700">{fmtBRL(totalExcluido)}</p>
                                         <p className="text-[11px] text-red-500 mt-1">{excludedRows.length} registro{excludedRows.length !== 1 ? "s" : ""} removido{excludedRows.length !== 1 ? "s" : ""}</p>
                                     </div>
                                     <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                                        <p className="text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1">Total Geral (bruto)</p>
+                                        <p className="text-[11px] font-medium text-slate-500 mb-1">Total geral (bruto)</p>
                                         <p className="text-2xl font-black text-slate-800">{fmtBRL(totalGeral)}</p>
                                         <p className="text-[11px] text-slate-400 mt-1">Folha + excluídos</p>
                                     </div>
@@ -2138,39 +1908,39 @@ export function FolhaPagamentoClient({
                                 {/* Lista de excluídos */}
                                 {excludedRows.length > 0 ? (
                                     <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-                                        <div className="flex items-center justify-between px-5 py-3 bg-slate-50 border-b border-slate-100">
-                                            <p className="text-[11px] font-black uppercase tracking-widest text-slate-500">Registros Excluídos</p>
-                                            <span className="text-[10px] font-bold text-slate-400">{excludedRows.length} itens</span>
+                                        <div className="flex items-center justify-between px-4 py-2 bg-slate-50 border-b border-slate-100">
+                                            <p className="text-[11px] font-medium text-slate-500">Registros Excluídos</p>
+                                            <span className="text-[11px] font-bold text-slate-400">{excludedRows.length} itens</span>
                                         </div>
                                         <table className="w-full text-sm">
                                             <thead>
-                                                <tr className="text-left text-[10px] font-semibold uppercase tracking-wide text-slate-400 border-b border-slate-100">
-                                                    <th className="px-5 py-2.5">Nome</th>
-                                                    <th className="px-4 py-2.5">CPF</th>
-                                                    <th className="px-4 py-2.5">Motivo</th>
-                                                    <th className="px-4 py-2.5 text-right">Valor</th>
+                                                <tr className="text-left text-[11px] font-semibold uppercase tracking-wide text-slate-400 border-b border-slate-100">
+                                                    <th className="px-4 py-2">Nome</th>
+                                                    <th className="px-4 py-2">CPF</th>
+                                                    <th className="px-4 py-2">Motivo</th>
+                                                    <th className="px-4 py-2 text-right">Valor</th>
                                                 </tr>
                                             </thead>
                                             <tbody className="divide-y divide-slate-100">
                                                 {excludedRows.map((r, i) => (
                                                     <tr key={i} className="hover:bg-slate-50 transition-colors">
-                                                        <td className="px-5 py-2.5">
+                                                        <td className="px-4 py-2">
                                                             <p className="font-semibold text-slate-800 text-xs">{r.nome}</p>
-                                                            <p className="text-[10px] text-slate-400 font-mono">{r.sheet}</p>
+                                                            <p className="text-[11px] text-slate-400 tabular-nums">{r.sheet}</p>
                                                         </td>
-                                                        <td className="px-4 py-2.5 font-mono text-[11px] text-slate-500">{fmtCpf(r.cpf)}</td>
-                                                        <td className="px-4 py-2.5 max-w-[220px]">
+                                                        <td className="px-4 py-2 tabular-nums text-[11px] text-slate-500">{fmtCpf(r.cpf)}</td>
+                                                        <td className="px-4 py-2 max-w-[220px]">
                                                             <span className="text-[11px] text-amber-700 bg-amber-50 border border-amber-100 rounded px-2 py-0.5 block truncate">
                                                                 {r.observacao || "—"}
                                                             </span>
                                                         </td>
-                                                        <td className="px-4 py-2.5 text-right font-bold text-red-600 text-xs">{fmtBRL(r.valor)}</td>
+                                                        <td className="px-4 py-2 text-right font-bold text-red-600 text-xs">{fmtBRL(r.valor)}</td>
                                                     </tr>
                                                 ))}
                                             </tbody>
                                             <tfoot>
                                                 <tr className="border-t-2 border-slate-200 bg-slate-50">
-                                                    <td colSpan={3} className="px-5 py-3 text-xs font-black uppercase tracking-wider text-slate-600">Total Excluído</td>
+                                                    <td colSpan={3} className="px-4 py-2 text-xs font-medium text-slate-600">Total Excluído</td>
                                                     <td className="px-4 py-3 text-right font-black text-red-700 text-sm">{fmtBRL(totalExcluido)}</td>
                                                 </tr>
                                             </tfoot>
@@ -2189,23 +1959,26 @@ export function FolhaPagamentoClient({
                     {/* Results table */}
                     {showResults && result && viewFilter !== "RESUMO" && (
                         <>
-                            <div className="overflow-x-auto flex-1">
+                            <div className="mt-3 max-h-[70vh] overflow-auto border-t border-slate-200">
                                 <table className="w-full text-sm">
-                                    <thead>
-                                        <tr className="border-b bg-slate-50 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-                                            <th className="px-5 py-3">Colaborador</th>
-                                            <th className="px-5 py-3">ABA</th>
+                                    <thead className="sticky top-0 z-10">
+                                        <tr className="border-b bg-slate-50 text-left text-xs text-slate-500 [&>th]:font-medium">
+                                            <th className="px-4 py-2">Colaborador</th>
+                                            <th className="px-4 py-2">Aba</th>
                                             {viewFilter === "EXCLUIDOS"
-                                                ? <th className="px-5 py-3 text-amber-600">Observação / Motivo</th>
-                                                : <><th className="px-5 py-3">Dados Bancários</th>
-                                                    <th className="px-5 py-3 text-left border-l border-slate-100 italic font-medium text-blue-500">Pix</th></>
+                                                ? <th className="px-4 py-2 text-amber-600">Observação / Motivo</th>
+                                                : <><th className="px-4 py-2">Dados bancários</th>
+                                                    <th className="px-4 py-2 ">PIX</th></>
                                             }
-                                            <th className="px-5 py-3 text-right">Valor Líquido</th>
-                                            <th className="px-5 py-3">Status</th>
-                                            <th className="px-5 py-3 text-right">Ações</th>
+                                            <th className="px-4 py-2 text-right">Valor líquido</th>
+                                            <th className="px-4 py-2">Status</th>
+                                            <th className="px-4 py-2 text-right">Ações</th>
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-slate-100">
+                                        {filteredRows.length === 0 && (
+                                            <tr><td colSpan={7} className="px-4 py-10 text-center text-sm text-slate-500">Nenhum colaborador nesta visão.</td></tr>
+                                        )}
                                         {filteredRows.map((row, i) => {
                                             const isDupSameAba = duplicateCpfSet.has(`${row.sheet}::${row.cpf}`);
                                             const isDupCrossAba = !isDupSameAba && crossAbaDuplicateSet.has(row.cpf);
@@ -2222,62 +1995,62 @@ export function FolhaPagamentoClient({
                                                             : "hover:bg-slate-50";
                                             return (
                                                 <tr key={i} className={`transition-colors ${rowBg}`}>
-                                                <td className="px-5 py-3 max-w-[220px] min-w-[160px]">
-                                                    <p className="font-semibold text-slate-800 truncate" title={row.nome}>{row.nome}</p>
+                                                <td className="px-4 py-2 max-w-[220px] min-w-[160px]">
+                                                    <p className="font-medium text-slate-900 truncate" title={row.nome}>{row.nome}</p>
                                                     <div className="flex items-center gap-1.5 mt-0.5">
-                                                        <p className={`text-[10px] font-mono ${isDupSameAba ? "text-purple-500" : isDupCrossAba ? "text-indigo-500" : "text-slate-400"}`}>{fmtCpf(row.cpf)}</p>
+                                                        <p className={`text-[11px] tabular-nums ${isDupSameAba ? "text-purple-500" : isDupCrossAba ? "text-indigo-500" : "text-slate-400"}`}>{fmtCpf(row.cpf)}</p>
                                                         {(row as any).isInvalidCpf && (
-                                                            <span className="text-[9px] font-bold text-red-500 uppercase tracking-tighter">Inválido</span>
+                                                            <span className="text-[11px] font-bold text-red-500 uppercase tracking-tighter">Inválido</span>
                                                         )}
                                                     </div>
                                                     {row.status === "found" && (row as FoundRow).nameMismatch && (
-                                                        <p className="text-[9px] text-slate-400 italic mt-0.5 truncate">Sist: {(row as FoundRow).dbName}</p>
+                                                        <p className="text-[11px] text-slate-400 italic mt-0.5 truncate">Sist: {(row as FoundRow).dbName}</p>
                                                     )}
                                                     <div className="flex flex-wrap gap-1 mt-1.5">
                                                         {row.status === "found" && (row as FoundRow).nameMismatch && (
-                                                            <Badge variant="outline" className="h-4 px-1 border-amber-200 bg-amber-50 text-amber-700 text-[9px] gap-0.5">
+                                                            <Badge variant="outline" className="h-5 px-1.5 border-amber-200 bg-amber-50 text-amber-700 text-[11px] gap-0.5">
                                                                 <AlertCircle className="h-2.5 w-2.5" /> Div. Nome
                                                             </Badge>
                                                         )}
                                                         {isDupSameAba && (
-                                                            <Badge variant="outline" className="h-4 px-1 border-purple-200 bg-purple-50 text-purple-700 text-[9px] gap-0.5">
+                                                            <Badge variant="outline" className="h-5 px-1.5 border-purple-200 bg-purple-50 text-purple-700 text-[11px] gap-0.5">
                                                                 <AlertCircle className="h-2.5 w-2.5" /> Dup. aba
                                                             </Badge>
                                                         )}
                                                         {isDupCrossAba && (
-                                                            <Badge variant="outline" className="h-4 px-1 border-indigo-200 bg-indigo-50 text-indigo-700 text-[9px] gap-0.5">
+                                                            <Badge variant="outline" className="h-5 px-1.5 border-indigo-200 bg-indigo-50 text-indigo-700 text-[11px] gap-0.5">
                                                                 <AlertCircle className="h-2.5 w-2.5" /> Dup. outra
                                                             </Badge>
                                                         )}
                                                         {duplicateNomeSet.has(row.nome.toLowerCase().trim()) && (
-                                                            <Badge variant="outline" className="h-4 px-1 border-teal-200 bg-teal-50 text-teal-700 text-[9px] gap-0.5">
+                                                            <Badge variant="outline" className="h-5 px-1.5 border-teal-200 bg-teal-50 text-teal-700 text-[11px] gap-0.5">
                                                                 <AlertCircle className="h-2.5 w-2.5" /> Div. Nome
                                                             </Badge>
                                                         )}
                                                         {row.status === "extra" && (
-                                                            <Badge variant="outline" className="h-4 px-1 border-orange-200 bg-orange-50 text-orange-700 text-[9px] gap-0.5">
+                                                            <Badge variant="outline" className="h-5 px-1.5 border-orange-200 bg-orange-50 text-orange-700 text-[11px] gap-0.5">
                                                                 <AlertCircle className="h-2.5 w-2.5" /> Sem CPF
                                                             </Badge>
                                                         )}
                                                         {row.status === "missing" && (
-                                                            <Badge variant="outline" className="h-4 px-1 border-amber-300 bg-amber-50 text-amber-700 text-[9px] gap-0.5">
+                                                            <Badge variant="outline" className="h-5 px-1.5 border-amber-300 bg-amber-50 text-amber-700 text-[11px] gap-0.5">
                                                                 <UserPlus className="h-2.5 w-2.5" /> Não cad.
                                                             </Badge>
                                                         )}
                                                         {row.status === "found" && newlyRegisteredCpfs.has(row.cpf) && (
-                                                            <Badge variant="outline" className="h-4 px-1 border-emerald-300 bg-emerald-50 text-emerald-700 text-[9px] gap-0.5">
+                                                            <Badge variant="outline" className="h-5 px-1.5 border-emerald-300 bg-emerald-50 text-emerald-700 text-[11px] gap-0.5">
                                                                 <CheckCircle2 className="h-2.5 w-2.5" /> Novo
                                                             </Badge>
                                                         )}
                                                     </div>
                                                 </td>
-                                                <td className="px-5 py-3">
-                                                    <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-1 text-[10px] font-medium text-slate-600">
+                                                <td className="px-4 py-2">
+                                                    <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-1 text-[11px] font-medium text-slate-600">
                                                         {row.sheet}
                                                     </span>
                                                 </td>
                                                 {viewFilter === "EXCLUIDOS" ? (
-                                                    <td className="px-5 py-3 max-w-[280px]">
+                                                    <td className="px-4 py-2 max-w-[280px]">
                                                         {(row as ExcludedRow).observacao ? (
                                                             <div className="flex items-start gap-1.5">
                                                                 <AlertTriangle className="h-3.5 w-3.5 text-amber-500 shrink-0 mt-0.5" />
@@ -2291,19 +2064,19 @@ export function FolhaPagamentoClient({
                                                     </td>
                                                 ) : (
                                                     <>
-                                                        <td className="px-5 py-3 text-xs text-slate-500">
+                                                        <td className="px-4 py-2 text-xs text-slate-500">
                                                             {(row.bankName || row.bankAgency || row.bankAccount) ? (
                                                                 <div className="flex flex-col">
                                                                     <span className="font-medium text-slate-700">{row.bankName || "—"}</span>
-                                                                    <span className="text-[10px]">Ag: {row.bankAgency || "—"} | Cc: {row.bankAccount || "—"}</span>
+                                                                    <span className="text-[11px]">Ag: {row.bankAgency || "—"} | Cc: {row.bankAccount || "—"}</span>
                                                                 </div>
                                                             ) : (
                                                                 <span className="text-slate-300 italic text-[11px]">Não informado</span>
                                                             )}
                                                         </td>
-                                                        <td className="px-5 py-3 border-l border-slate-50">
+                                                        <td className="px-4 py-2">
                                                             {row.pix ? (
-                                                                <span className="font-mono text-[11px] text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded-md truncate max-w-[150px] block" title={row.pix}>
+                                                                <span className="tabular-nums text-[11px] text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded-md truncate max-w-[150px] block" title={row.pix}>
                                                                     {row.pix}
                                                                 </span>
                                                             ) : (
@@ -2312,10 +2085,10 @@ export function FolhaPagamentoClient({
                                                         </td>
                                                     </>
                                                 )}
-                                                <td className="px-5 py-3 text-right font-bold text-slate-800">{fmtBRL(row.valor)}</td>
-                                                <td className="px-5 py-3">
+                                                <td className="whitespace-nowrap px-4 py-2 text-right font-medium tabular-nums text-slate-900">{fmtBRL(row.valor)}</td>
+                                                <td className="px-4 py-2">
                                                     <div 
-                                                        className={cn("transition-transform hover:scale-110", (hasMissingBank || row.status !== "found" || hasNameIssue || isDupSameAba || isDupCrossAba) ? "cursor-pointer" : "opacity-50")}
+                                                        className={cn("", (hasMissingBank || row.status !== "found" || hasNameIssue || isDupSameAba || isDupCrossAba) ? "cursor-pointer" : "opacity-50")}
                                                         onClick={() => {
                                                             if (hasMissingBank) {
                                                                 setActiveErrorTab("missingBanks")
@@ -2336,14 +2109,14 @@ export function FolhaPagamentoClient({
                                                         }}
                                                     >
                                                         {row.status === "found" && !hasMissingBank
-                                                            ? <CheckCircle2 className="h-5 w-5 text-green-500" />
+                                                            ? <CheckCircle2 className="h-4 w-4 text-emerald-500" />
                                                             : row.status === "found" && hasMissingBank
-                                                                ? <span title="Dados bancários ausentes"><AlertTriangle className="h-5 w-5 text-orange-400" /></span>
-                                                                : <AlertTriangle className="h-5 w-5 text-amber-400" />
+                                                                ? <span title="Dados bancários ausentes"><AlertTriangle className="h-4 w-4 text-orange-400" /></span>
+                                                                : <AlertTriangle className="h-4 w-4 text-amber-400" />
                                                         }
                                                     </div>
                                                 </td>
-                                                <td className="px-5 py-3 text-right">
+                                                <td className="px-4 py-2 text-right">
                                                     <div className="flex items-center justify-end gap-1">
                                                         {viewFilter === "EXCLUIDOS" ? (
                                                             <button
@@ -2392,8 +2165,7 @@ export function FolhaPagamentoClient({
                             </div>
                         </>
                     )}
-                </div>
-            </div>
+            </section>
 
             {/* ─── Exclude reason dialog ─── */}
             <Dialog open={!!pendingExclude} onOpenChange={(open) => { if (!open) setPendingExclude(null) }}>
@@ -2906,221 +2678,114 @@ export function FolhaPagamentoClient({
                     setHistoryFilterYear("")
                 }
             }}>
-                <DialogContent className="max-w-5xl w-[95vw] p-0 gap-0 overflow-hidden rounded-2xl">
-                    {/* Header */}
-                    <div className="flex items-center justify-between px-6 pt-6 pb-4 border-b border-slate-100">
-                        <div>
-                            <DialogTitle className="text-xl font-bold text-slate-900">Histórico de Fechamentos</DialogTitle>
-                            <p className="text-xs text-slate-400 mt-0.5">
-                                {filteredHistory.length} fechamento{filteredHistory.length !== 1 ? "s" : ""} encontrado{filteredHistory.length !== 1 ? "s" : ""}
-                                {selectedHistoryIds.size > 0 && (
-                                    <span className="ml-2 text-indigo-600 font-semibold">· {selectedHistoryIds.size} selecionado{selectedHistoryIds.size !== 1 ? "s" : ""}</span>
-                                )}
-                            </p>
-                        </div>
-                        <div className="flex items-center gap-3">
-                            {selectedHistoryIds.size >= 2 && (
-                                <button
-                                    onClick={handleMergeExport}
-                                    disabled={isMergeExporting}
-                                    className="flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-60 transition-colors shadow-sm"
-                                >
-                                    {isMergeExporting
-                                        ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                        : <Download className="h-3.5 w-3.5" />
-                                    }
-                                    Juntar e Exportar ({selectedHistoryIds.size})
-                                </button>
-                            )}
-                            {selectedHistoryIds.size > 0 && (
-                                <button
-                                    onClick={() => setSelectedHistoryIds(new Set())}
-                                    className="text-xs text-slate-400 hover:text-slate-600 transition-colors"
-                                >
-                                    Limpar seleção
-                                </button>
-                            )}
-                            {filteredHistory.length > 0 && (
-                                <div className="text-right">
-                                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total geral</p>
-                                    <p className="text-base font-bold text-slate-800">
-                                        {fmtBRL(filteredHistory.reduce((s, i) => s + Number(i.total), 0))}
-                                    </p>
-                                </div>
-                            )}
-                        </div>
-                    </div>
+                <DialogContent size="lg" className="flex max-h-[88vh] flex-col gap-0 overflow-hidden p-0">
+                    <DialogHeader className="shrink-0 border-b border-slate-200 px-5 py-4 pr-12 text-left">
+                        <DialogTitle className="text-base font-semibold tracking-tight text-slate-900">Histórico de fechamentos</DialogTitle>
+                        <p className="text-[13px] text-slate-500">
+                            {filteredHistory.length} fechamento{filteredHistory.length !== 1 ? "s" : ""}
+                            {" · "}Total <span className="font-medium tabular-nums text-slate-900">{fmtBRL(filteredHistory.reduce((s, i) => s + Number(i.total), 0))}</span>
+                        </p>
+                    </DialogHeader>
 
                     {/* Filtros */}
-                    <div className="flex flex-wrap items-center gap-2 px-6 py-3 bg-slate-50 border-b border-slate-100">
-                        <div className="relative flex-1 min-w-[180px]">
-                            <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                            <Input
-                                placeholder="Buscar pelo nome..."
-                                value={historySearchQuery}
-                                onChange={e => setHistorySearchQuery(e.target.value)}
-                                className="pl-8 h-9 text-sm rounded-lg border-slate-200 bg-white focus-visible:ring-indigo-500"
-                            />
+                    <div className="grid shrink-0 grid-cols-2 gap-2 border-b border-slate-200 px-5 py-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_10rem_10rem_auto]">
+                        <div className="relative col-span-2 md:col-span-1">
+                            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                            <Input placeholder="Buscar pelo nome" aria-label="Buscar pelo nome" value={historySearchQuery}
+                                onChange={e => setHistorySearchQuery(e.target.value)} className="pl-9" />
                         </div>
-                        <div className="relative min-w-[160px]">
-                            <select
-                                value={historyFilterUnit || ""}
-                                onChange={e => setHistoryFilterUnit(e.target.value || null)}
-                                className="h-9 w-full appearance-none rounded-lg border border-slate-200 bg-white px-3 pr-7 text-sm text-slate-700 focus:border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
-                            >
-                                <option value="">Todas as Unidades</option>
-                                {departments.filter(d => !d.parentId).map(d => (
-                                    <option key={d.id} value={d.id}>{d.name}</option>
-                                ))}
-                            </select>
-                            <svg className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
-                        </div>
-                        <div className="relative min-w-[120px]">
-                            <select
-                                value={historyFilterMonth}
-                                onChange={e => setHistoryFilterMonth(e.target.value)}
-                                className="h-9 w-full appearance-none rounded-lg border border-slate-200 bg-white px-3 pr-7 text-sm text-slate-700 focus:border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
-                            >
-                                <option value="">Todos os Meses</option>
-                                {MESES.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
-                            </select>
-                            <svg className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
-                        </div>
-                        <div className="relative min-w-[100px]">
-                            <select
-                                value={historyFilterYear}
-                                onChange={e => setHistoryFilterYear(e.target.value)}
-                                className="h-9 w-full appearance-none rounded-lg border border-slate-200 bg-white px-3 pr-7 text-sm text-slate-700 focus:border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
-                            >
-                                <option value="">Todos os Anos</option>
-                                {ANOS.map(a => <option key={a} value={String(a)}>{a}</option>)}
-                            </select>
-                            <svg className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
-                        </div>
+                        <SelectField label="Unidade" className="col-span-2 md:col-span-1" value={historyFilterUnit ?? ""} onChange={v => setHistoryFilterUnit(v || null)}
+                            options={[{ value: "", label: "Todas as unidades" }, ...departments
+                                .filter(d => !d.parentId || d.id === historyFilterUnit)
+                                .map(d => ({ value: d.id, label: d.name }))]} />
+                        <SelectField label="Mês" value={historyFilterMonth} onChange={setHistoryFilterMonth}
+                            options={[{ value: "", label: "Todos os meses" }, ...MESES]} />
+                        <SelectField label="Ano" value={historyFilterYear} onChange={setHistoryFilterYear}
+                            options={[{ value: "", label: "Todos os anos" }, ...ANOS.map(a => ({ value: String(a), label: String(a) }))]} />
                         {(historySearchQuery || historyFilterUnit || historyFilterMonth || historyFilterYear) && (
-                            <button
-                                onClick={() => { setHistorySearchQuery(""); setHistoryFilterUnit(null); setHistoryFilterMonth(""); setHistoryFilterYear("") }}
-                                className="h-9 px-3 text-xs font-semibold text-slate-500 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors"
-                            >
+                            <Button variant="ghost" className="col-span-2 md:col-span-1"
+                                onClick={() => { setHistorySearchQuery(""); setHistoryFilterUnit(null); setHistoryFilterMonth(""); setHistoryFilterYear("") }}>
                                 Limpar
-                            </button>
+                            </Button>
                         )}
                     </div>
 
                     {/* Conteúdo */}
-                    <div className="overflow-y-auto max-h-[58vh] px-6 py-4">
+                    <div className="min-h-[240px] flex-1 overflow-y-auto">
                         {isLoadingHistory ? (
-                            <div className="flex flex-col items-center justify-center py-16 gap-3">
-                                <Loader2 className="h-8 w-8 animate-spin text-indigo-400" />
-                                <p className="text-sm text-slate-400">Carregando fechamentos...</p>
+                            <div role="status" className="flex flex-col items-center justify-center gap-2 py-16 text-slate-500">
+                                <Loader2 className="h-5 w-5 animate-spin text-blue-600" />
+                                <p className="text-sm">Carregando...</p>
                             </div>
                         ) : filteredHistory.length === 0 ? (
-                            <div className="flex flex-col items-center justify-center py-16 gap-3">
-                                <div className="h-12 w-12 rounded-full bg-slate-100 flex items-center justify-center">
-                                    <Search className="h-5 w-5 text-slate-400" />
-                                </div>
-                                <p className="text-sm font-medium text-slate-500">Nenhum fechamento encontrado</p>
-                                <p className="text-xs text-slate-400">Tente ajustar os filtros de busca</p>
+                            <div className="flex flex-col items-center justify-center py-16 text-center">
+                                <Archive className="mb-2 h-6 w-6 text-slate-300" />
+                                <p className="text-sm font-medium text-slate-700">Nenhum fechamento encontrado</p>
+                                {history.length > 0 && <p className="text-[13px] text-slate-500">Tente ajustar os filtros.</p>}
                             </div>
                         ) : (
-                            <div className="grid gap-3">
+                            <ul className="divide-y divide-slate-100">
                                 {filteredHistory.map(item => {
                                     const isFechado = item.status === "FECHADO"
-                                    const mesLabel = MESES.find(m => m.value === String(item.month).padStart(2, "0"))?.label
+                                    const mesNome = MESES.find(m => m.value === String(item.month).padStart(2, "0"))?.label
                                     const isSelected = selectedHistoryIds.has(item.id)
+                                    const nome = (item.data as any)?.nome || "Folha geral"
                                     return (
-                                        <div
-                                            key={item.id}
-                                            className={`group relative flex items-center gap-4 rounded-xl border bg-white p-4 shadow-sm transition-all hover:shadow-md cursor-pointer
-                                                ${isSelected ? "border-indigo-300 ring-2 ring-indigo-200 bg-indigo-50/30" : isFechado ? "border-emerald-100 hover:border-emerald-200" : "border-slate-100 hover:border-indigo-200"}`}
+                                        <li key={item.id}
                                             onClick={() => toggleHistorySelection(item.id)}
+                                            className={cn("flex cursor-pointer flex-wrap items-center gap-x-4 gap-y-2 px-5 py-2.5 transition-colors sm:flex-nowrap", isSelected ? "bg-blue-50" : "hover:bg-slate-50")}
                                         >
-                                            {/* Checkbox */}
-                                            <div className={`shrink-0 h-5 w-5 rounded border-2 flex items-center justify-center transition-colors ${isSelected ? "bg-indigo-600 border-indigo-600" : "border-slate-300 bg-white group-hover:border-indigo-400"}`}>
-                                                {isSelected && <svg className="h-3 w-3 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" /></svg>}
-                                            </div>
-
-                                            {/* Indicador de status lateral */}
-                                            <div className={`absolute left-0 top-4 bottom-4 w-1 rounded-full ${isSelected ? "bg-indigo-400" : isFechado ? "bg-emerald-400" : "bg-blue-400"}`} />
-
-                                            {/* Ícone / período */}
-                                            <div className={`ml-3 flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-xs font-bold ${isFechado ? "bg-emerald-50 text-emerald-700" : "bg-blue-50 text-blue-700"}`}>
-                                                <div className="text-center leading-none">
-                                                    <div className="text-[10px] font-bold uppercase">{mesLabel?.slice(0, 3)}</div>
-                                                    <div className="text-sm font-extrabold">{item.year}</div>
-                                                </div>
-                                            </div>
-
-                                            {/* Nome + unidade */}
-                                            <div className="flex-1 min-w-0">
-                                                <p className="font-semibold text-slate-800 truncate text-sm">
-                                                    {(item.data as any)?.nome || "Folha Geral"}
-                                                </p>
-                                                <div className="flex items-center gap-2 mt-1">
-                                                    <span className="text-[11px] text-slate-500 font-medium truncate">
-                                                        {item.department?.name || "Todas as unidades"}
+                                            <input type="checkbox" checked={isSelected} aria-label={`Selecionar ${nome}`}
+                                                onClick={e => e.stopPropagation()} onChange={() => toggleHistorySelection(item.id)}
+                                                className="h-4 w-4 shrink-0 accent-blue-600" />
+                                            <div className="min-w-0 basis-[calc(100%-2rem)] sm:flex-1 sm:basis-0">
+                                                <div className="flex items-center gap-2">
+                                                    <p className="truncate text-sm font-medium text-slate-900" title={nome}>{nome}</p>
+                                                    <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium", isFechado ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700")}>
+                                                        {isFechado ? "Fechado" : "Aberto"}
                                                     </span>
-                                                    {item.totalEmployees != null && (
-                                                        <>
-                                                            <span className="text-slate-300">·</span>
-                                                            <span className="text-[11px] text-slate-400">{item.totalEmployees} colaboradores</span>
-                                                        </>
-                                                    )}
                                                 </div>
-                                            </div>
-
-                                            {/* Total */}
-                                            <div className="text-right shrink-0">
-                                                <p className="text-base font-bold text-slate-900">{fmtBRL(Number(item.total))}</p>
-                                                <p className="text-[10px] text-slate-400 mt-0.5">
-                                                    {item.createdAt ? new Date(item.createdAt).toLocaleDateString("pt-BR") : "—"}
+                                                <p className="truncate text-xs text-slate-500">
+                                                    {mesNome} de {item.year} · {item.department?.name || "Todas as unidades"}
+                                                    {item.totalEmployees != null && ` · ${item.totalEmployees} colaboradores`}
                                                 </p>
                                             </div>
-
-                                            {/* Status badge */}
-                                            <div className="shrink-0">
-                                                {isFechado ? (
-                                                    <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-100 px-3 py-1 text-[11px] font-bold text-emerald-700">
-                                                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                                                        Fechado
-                                                    </span>
-                                                ) : (
-                                                    <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 border border-blue-100 px-3 py-1 text-[11px] font-bold text-blue-700">
-                                                        <span className="h-1.5 w-1.5 rounded-full bg-blue-400 animate-pulse" />
-                                                        Aberto
-                                                    </span>
-                                                )}
+                                            <div className="shrink-0 pl-8 sm:pl-0 sm:text-right">
+                                                <p className="text-sm font-medium tabular-nums text-slate-900">{fmtBRL(Number(item.total))}</p>
+                                                <p className="text-xs tabular-nums text-slate-500">
+                                                    {item.createdAt ? `Salvo em ${fmtDate(item.createdAt)}` : "—"}
+                                                </p>
                                             </div>
-
-                                            {/* Ações */}
-                                            <div className="flex items-center gap-1 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
-                                                <Button
-                                                    variant="ghost" size="icon"
-                                                    className="h-8 w-8 text-indigo-600 hover:text-indigo-700 hover:bg-indigo-50 rounded-lg"
-                                                    onClick={e => { e.stopPropagation(); loadAnalysis(item.id) }}
-                                                    title="Abrir"
-                                                >
-                                                    <Edit className="h-3.5 w-3.5" />
-                                                </Button>
-                                                <Button
-                                                    variant="ghost" size="icon"
-                                                    className="h-8 w-8 text-red-500 hover:text-red-600 hover:bg-red-50 rounded-lg"
-                                                    onClick={e => { e.stopPropagation(); handleDeleteAnalysis(item.id) }}
-                                                    title="Excluir"
-                                                >
-                                                    <Trash2 className="h-3.5 w-3.5" />
+                                            <div className="ml-auto flex shrink-0 items-center gap-1 sm:ml-0">
+                                                <Button variant="outline" size="sm" onClick={e => { e.stopPropagation(); loadAnalysis(item.id) }}>Abrir</Button>
+                                                <Button variant="ghost" size="icon-sm" title="Excluir" aria-label={`Excluir ${nome}`}
+                                                    className="text-red-500 hover:bg-red-50 hover:text-red-700"
+                                                    onClick={e => { e.stopPropagation(); handleDeleteAnalysis(item.id) }}>
+                                                    <Trash2 />
                                                 </Button>
                                             </div>
-                                        </div>
+                                        </li>
                                     )
                                 })}
-                            </div>
+                            </ul>
                         )}
                     </div>
 
-                    {/* Footer */}
-                    <div className="flex items-center justify-end px-6 py-4 border-t border-slate-100 bg-slate-50">
-                        <Button variant="outline" className="rounded-lg" onClick={() => setIsHistoryOpen(false)}>Fechar</Button>
+                    {/* Rodapé: juntar folhas */}
+                    <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-5 py-3">
+                        <p className="text-[13px] text-slate-500">
+                            {selectedHistoryIds.size === 0
+                                ? "Selecione duas ou mais folhas para exportar juntas."
+                                : `${selectedHistoryIds.size} selecionada${selectedHistoryIds.size !== 1 ? "s" : ""}`}
+                        </p>
+                        <div className="flex gap-2">
+                            {selectedHistoryIds.size > 0 && (
+                                <Button variant="ghost" size="sm" onClick={() => setSelectedHistoryIds(new Set())}>Limpar seleção</Button>
+                            )}
+                            <Button size="sm" onClick={handleMergeExport} disabled={selectedHistoryIds.size < 2 || isMergeExporting}>
+                                {isMergeExporting ? <Loader2 className="animate-spin" /> : <Download />} Juntar e exportar
+                            </Button>
+                        </div>
                     </div>
                 </DialogContent>
             </Dialog>
@@ -3525,24 +3190,54 @@ export function FolhaPagamentoClient({
 // ─── Sub-component ────────────────────────────────────────────────────────────
 
 function SelectField({
-    label, value, onChange, options, required,
+    label, value, onChange, options, required, className,
 }: {
     label: string; value: string; onChange: (v: string) => void
-    options: { value: string; label: string }[]; required?: boolean
+    options: { value: string; label: string }[]; required?: boolean; className?: string
 }) {
     return (
-        <div className="relative">
+        <div className={cn("relative min-w-0", className)}>
             <select
+                aria-label={label || undefined}
                 value={value} onChange={(e) => onChange(e.target.value)} required={required}
-                className="appearance-none rounded-lg border border-slate-200 bg-white px-3 py-2 pr-8 text-sm text-slate-700 focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 shadow-sm"
+                className="h-9 w-full min-w-0 appearance-none truncate rounded-md border border-slate-200 bg-white pl-3 pr-8 text-sm text-slate-900 outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20"
             >
                 {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
             </select>
-            <span className="pointer-events-none absolute inset-y-0 right-2 flex items-center text-slate-400">
-                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                </svg>
-            </span>
+            <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+        </div>
+    )
+}
+
+function FormField({ label, className, children }: { label: string; className?: string; children: React.ReactNode }) {
+    return (
+        <div className={cn("min-w-0 space-y-1", className)}>
+            <p className="text-xs text-slate-500">{label}</p>
+            {children}
+        </div>
+    )
+}
+
+const BANNER_TONES = {
+    success: { box: "border-emerald-200 bg-emerald-50", icon: "text-emerald-600", Icon: CheckCircle2 },
+    info: { box: "border-blue-200 bg-blue-50", icon: "text-blue-600", Icon: Info },
+    warning: { box: "border-amber-200 bg-amber-50", icon: "text-amber-600", Icon: AlertTriangle },
+}
+
+function StatusBanner({ tone, title, description, children }: {
+    tone: keyof typeof BANNER_TONES; title: string; description: string; children: React.ReactNode
+}) {
+    const { box, icon, Icon } = BANNER_TONES[tone]
+    return (
+        <div className={cn("mx-4 mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3 py-2.5", box)}>
+            <div className="flex min-w-0 flex-1 basis-64 items-start gap-2.5">
+                <Icon className={cn("mt-0.5 h-4 w-4 shrink-0", icon)} />
+                <div className="min-w-0">
+                    <p className="text-sm font-medium text-slate-900">{title}</p>
+                    <p className="text-xs text-slate-600">{description}</p>
+                </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">{children}</div>
         </div>
     )
 }

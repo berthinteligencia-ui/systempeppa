@@ -50,23 +50,18 @@ export async function updateCompanySettings(data: {
     city?: string
     state?: string
     settings?: {
-        whatsappNotifications?: boolean
         autoBackup?: boolean
         payrollReminderDays?: number
     }
-    whatsappWebhookUrl?: string
 }) {
     const session = await auth()
     if (!session?.user?.companyId) throw new Error("Não autorizado")
     const companyId = session.user.companyId
     const supabase = getSupabaseAdmin()
 
-    const { settings, whatsappWebhookUrl, ...companyData } = data
+    const { settings, ...companyData } = data
 
     const finalCompanyData: any = { ...companyData, updatedAt: new Date().toISOString() };
-    if (whatsappWebhookUrl !== undefined) {
-        finalCompanyData.whatsappWebhookUrl = whatsappWebhookUrl;
-    }
 
     check(await supabase.from("Company").update(finalCompanyData).eq("id", companyId))
 
@@ -116,6 +111,8 @@ export async function updateCompanySettings(data: {
 }
 
 export async function checkAndPerformMonthlyReset() {
+    // Defina DISABLE_MONTHLY_RESET=true apenas no .env.local (nunca em producao)
+    if (process.env.DISABLE_MONTHLY_RESET === "true") return
     const session = await auth()
     if (!session?.user?.companyId) return
     const companyId = session.user.companyId

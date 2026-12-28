@@ -62,7 +62,6 @@ export type CompanyInput = {
     address?: string
     city?: string
     state?: string
-    whatsappWebhookUrl?: string
     webhookToken?: string
 }
 
@@ -73,8 +72,8 @@ export async function listAllCompanies() {
         .from("Company")
         .select(`
             id, name, cnpj, email, whatsapp, address, city, state,
-            whatsappWebhookUrl, webhookToken, active, createdAt, updatedAt,
-            settings:Settings(id, companyId, whatsappNotifications, autoBackup, payrollReminderDays, createdAt, updatedAt),
+            webhookToken, active, createdAt, updatedAt,
+            settings:Settings(id, companyId, autoBackup, payrollReminderDays, createdAt, updatedAt),
             subscription:Subscription(id, planId, customBasePrice, customPricePerEmployee, createdAt, updatedAt,
                 plan:Plan(id, name, basePrice, pricePerEmployee, createdAt, updatedAt)
             )
@@ -108,7 +107,6 @@ export async function listAllCompanies() {
         address: c.address,
         city: c.city,
         state: c.state,
-        whatsappWebhookUrl: c.whatsappWebhookUrl ?? "",
         webhookToken: c.webhookToken,
         active: c.active,
         createdAt: safeIsoDate(c.createdAt),
@@ -158,7 +156,6 @@ export async function createCompany(data: CompanyInput, adminUser: { name: strin
         address: data.address || null,
         city: data.city || null,
         state: data.state || null,
-        whatsappWebhookUrl: data.whatsappWebhookUrl || null,
         webhookToken: data.webhookToken || null,
         active: true,
         createdAt: now,
@@ -211,7 +208,6 @@ export async function updateCompany(id: string, data: CompanyInput) {
         address: data.address || null,
         city: data.city || null,
         state: data.state || null,
-        whatsappWebhookUrl: data.whatsappWebhookUrl || null,
         webhookToken: data.webhookToken || null,
         updatedAt: new Date().toISOString(),
     }).eq("id", id).select().single()

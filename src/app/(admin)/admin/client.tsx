@@ -20,7 +20,7 @@ import { Company } from "@prisma/client"
 
 type CompanyWithCount = any // Use any for simplicity in this large component with serialized dates/decimals
 
-const emptyForm: CompanyInput = { name: "", cnpj: "", email: "", whatsapp: "", address: "", city: "", state: "", whatsappWebhookUrl: "", webhookToken: "" }
+const emptyForm: CompanyInput = { name: "", cnpj: "", email: "", whatsapp: "", address: "", city: "", state: "", webhookToken: "" }
 const emptyUser = { name: "", email: "", password: "" }
 
 function Field({ label, value, onChange, type = "text", placeholder }: { label: string; value: string; onChange: (v: string) => void; type?: string; placeholder?: string }) {
@@ -147,7 +147,6 @@ export function AdminClient({ initialCompanies }: { initialCompanies: CompanyWit
             address: c.address ?? "",
             city: c.city ?? "",
             state: c.state ?? "",
-            whatsappWebhookUrl: c.whatsappWebhookUrl ?? "",
             webhookToken: c.webhookToken ?? ""
         })
         setUserForm(emptyUser)
@@ -804,9 +803,6 @@ export function AdminClient({ initialCompanies }: { initialCompanies: CompanyWit
                                 <Field label="Cidade" value={form.city ?? ""} onChange={v => setForm(f => ({ ...f, city: v }))} placeholder="Cidade" />
                                 <Field label="Estado" value={form.state ?? ""} onChange={v => setForm(f => ({ ...f, state: v }))} placeholder="SP" />
                                 <div className="col-span-2 pt-2 border-t border-slate-100 mt-2">
-                                    <Field label="Webhook URL WhatsApp" value={form.whatsappWebhookUrl ?? ""} onChange={v => setForm(f => ({ ...f, whatsappWebhookUrl: v }))} placeholder="https://seu-dominio.com/api/whatsapp/webhook" />
-                                </div>
-                                <div className="col-span-2">
                                     <Field label="Token de Autenticação" value={form.webhookToken ?? ""} onChange={v => setForm(f => ({ ...f, webhookToken: v }))} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" />
                                 </div>
                             </div>

@@ -10,7 +10,7 @@ const ROUTE_FEATURE: Record<string, string> = {
     "/nfs":              "nfs",
     "/folha-pagamento":  "folha_pagamento",
     "/comprovante":      "comprovante",
-    "/whatsapp-business":"whatsapp",
+    "/crm":             "whatsapp",
     "/relatorios":       "relatorios",
     "/bancos":           "bancos",
 }

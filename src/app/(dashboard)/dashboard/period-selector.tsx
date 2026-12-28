@@ -4,8 +4,8 @@ import { useRouter, useSearchParams } from "next/navigation"
 import { ChevronDown } from "lucide-react"
 
 const MESES = [
-  "JANEIRO", "FEVEREIRO", "MARÇO", "ABRIL", "MAIO", "JUNHO",
-  "JULHO", "AGOSTO", "SETEMBRO", "OUTUBRO", "NOVEMBRO", "DEZEMBRO"
+  "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
+  "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"
 ]
 
 const CURRENT_YEAR = new Date().getFullYear()
@@ -30,7 +30,7 @@ export function PeriodSelector({ month, year }: PeriodSelectorProps) {
   return (
     <div className="flex items-center gap-2">
       {/* Mês */}
-      <div className="relative inline-flex items-center gap-1.5 rounded-lg border bg-white px-3 py-2 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 transition-colors">
+      <div className="relative inline-flex items-center h-8 gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-[13px] text-slate-700 transition-colors hover:bg-slate-50 focus-within:ring-2 focus-within:ring-ring/40">
         <select
           value={month}
           onChange={e => navigate(Number(e.target.value), year)}
@@ -41,12 +41,12 @@ export function PeriodSelector({ month, year }: PeriodSelectorProps) {
             <option key={i + 1} value={i + 1}>{label}</option>
           ))}
         </select>
-        COMPETÊNCIA: {MESES[month - 1]} / {year}
-        <ChevronDown className="h-4 w-4 text-slate-400" />
+        {MESES[month - 1]}
+        <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
       </div>
 
       {/* Ano */}
-      <div className="relative inline-flex items-center gap-1.5 rounded-lg border bg-white px-3 py-2 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 transition-colors">
+      <div className="relative inline-flex items-center h-8 gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-[13px] text-slate-700 transition-colors hover:bg-slate-50 focus-within:ring-2 focus-within:ring-ring/40">
         <select
           value={year}
           onChange={e => navigate(month, Number(e.target.value))}
@@ -58,7 +58,7 @@ export function PeriodSelector({ month, year }: PeriodSelectorProps) {
           ))}
         </select>
         {year}
-        <ChevronDown className="h-4 w-4 text-slate-400" />
+        <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
       </div>
     </div>
   )

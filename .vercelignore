@@ -1,0 +1,8 @@
+# O servico do WhatsApp roda em outro servidor, nunca na Vercel
+servicos
+backup-*.tar.gz
+scratch
+.env*
+node_modules
+.next
+*.tsbuildinfo

@@ -40,3 +40,9 @@ next-env.d.ts
 
 .vercel
 .env*.local
+
+# servico do WhatsApp
+/servicos/**/node_modules
+/servicos/**/midias
+!/servicos/**/.env.example
+/backup-*.tar.gz

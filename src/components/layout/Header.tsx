@@ -2,6 +2,7 @@
 
 import { Bell, Calendar } from "lucide-react"
 import { useSession } from "next-auth/react"
+import { WhatsappStatus } from "./WhatsappStatus"
 
 interface HeaderProps {
   title?: string
@@ -24,35 +25,33 @@ export function Header({ title = "Dashboard Executivo" }: HeaderProps) {
   }
 
   return (
-    <header className="flex h-20 items-center justify-between border-b bg-white px-6">
-      <div className="flex flex-col">
-        <h1 className="text-xl font-bold text-slate-900 uppercase tracking-tight">
+    <header className="flex h-14 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-6">
+      <div className="flex min-w-0 items-baseline gap-3">
+        <h1 className="truncate text-sm font-semibold tracking-tight text-slate-900">
           {companyName}
         </h1>
         {companyCnpj ? (
-          <p className="text-xs font-semibold text-slate-500 flex items-center gap-1.5 mt-0.5">
-            <span className="h-1 w-1 rounded-full bg-blue-500" />
+          <p className="shrink-0 text-xs tabular-nums text-slate-500">
             CNPJ: {formatCnpj(companyCnpj)}
           </p>
         ) : session?.user ? (
-          <p className="text-[10px] font-semibold text-slate-400 mt-0.5 uppercase tracking-wide">
+          <p className="shrink-0 text-xs text-slate-500">
             Configurações da empresa pendentes
           </p>
         ) : null}
       </div>
 
-      <div className="flex items-center gap-4">
+      <div className="flex items-center gap-1">
+        <WhatsappStatus />
+
         {/* Bell */}
-        <button className="relative rounded-xl p-2.5 text-slate-500 transition-all hover:bg-slate-100 active:scale-95">
-          <Bell className="h-5 w-5" />
-          <span className="absolute right-2 top-2 flex h-4 w-4 items-center justify-center rounded-full bg-red-500 text-[10px] font-bold text-white shadow-sm ring-2 ring-white">
-            3
-          </span>
+        <button aria-label="Notificações" className="rounded-md p-2 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900">
+          <Bell className="h-4 w-4" />
         </button>
 
         {/* Calendar */}
-        <button className="rounded-xl p-2.5 text-slate-500 transition-all hover:bg-slate-100 active:scale-95">
-          <Calendar className="h-5 w-5" />
+        <button aria-label="Calendário" className="rounded-md p-2 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900">
+          <Calendar className="h-4 w-4" />
         </button>
       </div>
     </header>

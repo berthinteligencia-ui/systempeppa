@@ -277,7 +277,6 @@ function CompanyDetailPanel({ details, onBack }: { details: CompanyDetails; onBa
                                 <p className="text-[11px] font-bold uppercase tracking-widest text-slate-400 mb-3">Configurações</p>
                                 <div className="space-y-2">
                                     {[
-                                        { label: "Notif. WhatsApp", value: details.settings.whatsappNotifications },
                                         { label: "Backup automático", value: details.settings.autoBackup },
                                     ].map(({ label, value }) => (
                                         <div key={label} className="flex items-center gap-2 text-[13px]">
